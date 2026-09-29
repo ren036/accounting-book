@@ -35,6 +35,14 @@ export function getCategoryVisual(category: string): CategoryVisual {
   return visuals[category] ?? fallback
 }
 
+/**
+ * 分类图标的底色。亮色模式用手调的极浅同色底；
+ * 深色模式下这些浅色底会变成刺眼的小亮块，改用主色的半透明版（叠在深色卡片上就是暗色底）。
+ */
+export function getCategoryTileBackground(visual: CategoryVisual, colorScheme: 'light' | 'dark'): string {
+  return colorScheme === 'dark' ? `${visual.color}38` : visual.background
+}
+
 export function CategoryEmoji({ category, size = 21, color }: CategoryEmojiProps) {
   const visual = getCategoryVisual(category)
   const Icon = visual.icon

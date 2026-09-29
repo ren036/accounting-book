@@ -11,7 +11,7 @@ import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { ActionIcon, Box, Group, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
 import { ArrowLeft } from 'lucide-react'
-import { EmptyState, SummaryMetric } from '../ui/display'
+import { EmptyState, SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 
 type MonthTransactionsPageProps = {
@@ -74,8 +74,8 @@ export function MonthTransactionsPage({ month, transactions, budget, onBack, onC
 
         <Paper p="sm"><SimpleGrid cols={3}>
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
-          <SummaryMetric label="支出" value={formatMoney(summary.expense)} color="red.6" />
-          <SummaryMetric label="结余" value={formatMoney(summary.balance)} />
+          <SummaryMetric label="支出" value={formatMoney(summary.expense)} />
+          <SummaryMetric label="结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />
         </SimpleGrid></Paper>
         <Paper p="sm">
           <Stack gap={6}>

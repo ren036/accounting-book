@@ -5,7 +5,7 @@ import { currentMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { Search } from 'lucide-react'
-import { SummaryMetric } from '../ui/display'
+import { SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 
 type StatsPageProps = {
@@ -51,8 +51,8 @@ export function StatsPage({ transactions, year, expenseScope, onYearChange, onEx
         <Paper p="sm">
           <SimpleGrid cols={3}>
             <SummaryMetric label="总收入" value={formatMoney(summary.income)} color="teal.7" />
-            <SummaryMetric label={expenseScope === 'daily' ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} color="red.6" />
-            <SummaryMetric label="结余" value={`${summary.balance >= 0 ? '+' : ''}${formatMoney(summary.balance)}`} />
+            <SummaryMetric label={expenseScope === 'daily' ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
+            <SummaryMetric label="结余" value={`${summary.balance >= 0 ? '+' : ''}${formatMoney(summary.balance)}`} color={balanceColor(summary.balance)} />
           </SimpleGrid>
         </Paper>
 
@@ -72,8 +72,8 @@ export function StatsPage({ transactions, year, expenseScope, onYearChange, onEx
               <SimpleGrid cols={4} spacing="xs" style={{ alignItems: 'center' }}>
                 <Text fw={700}>{month.label}</Text>
                 <SummaryMetric label="收入" value={formatMoney(month.income)} color="teal.7" compact />
-                <SummaryMetric label={expenseScope === 'daily' ? '日常消费' : '支出'} value={formatMoney(month.expense)} color="red.6" compact />
-                <SummaryMetric label="结余" value={formatMoney(month.balance)} compact />
+                <SummaryMetric label={expenseScope === 'daily' ? '日常消费' : '支出'} value={formatMoney(month.expense)} compact />
+                <SummaryMetric label="结余" value={formatMoney(month.balance)} color={balanceColor(month.balance)} compact />
               </SimpleGrid>
             </Paper>
           ))}

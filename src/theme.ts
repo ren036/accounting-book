@@ -65,18 +65,20 @@ export const bookTheme = createTheme({
     ],
     // 主色随配色方案在 inkLight / inkDark 之间切换
     ink: virtualColor({ name: 'ink', light: 'inkLight', dark: 'inkDark' }),
-    // 语义色：收入、存入、预算正常态仍用绿色，与支出的红色形成收支对比
+    // 语义色：收入、存入、预算正常态用绿色。
+    // 2026-09-29：用户嫌原来的灰绿（teal.7 = #34745e）「太深」，整阶换成标准绿，
+    // 绿色文字统一取 teal.7 = #16a34a；teal.6 供进度条/图表填充，teal.8 供 --mantine-color-success。
     teal: [
-      '#edf6f2',
-      '#d8ebe3',
-      '#b4d8c9',
-      '#8fc4af',
-      '#6caf95',
-      '#509a7e',
-      '#3f876d',
-      '#34745e',
-      '#2a5e4d',
-      '#214a3e',
+      '#ebfbf1',
+      '#d3f6e0',
+      '#a9ecc5',
+      '#79dfa4',
+      '#4ed183',
+      '#2bc169',
+      '#1cae59',
+      '#16a34a',
+      '#12813c',
+      '#0c6630',
     ],
   },
   components: {

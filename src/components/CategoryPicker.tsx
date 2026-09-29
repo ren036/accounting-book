@@ -1,9 +1,10 @@
-import { CategoryEmoji, getCategoryVisual } from './CategoryEmoji'
-import { Center, Paper, SimpleGrid, Text, UnstyledButton } from '@mantine/core'
+import { CategoryEmoji, getCategoryTileBackground, getCategoryVisual } from './CategoryEmoji'
+import { Center, Paper, SimpleGrid, Text, UnstyledButton, useComputedColorScheme } from '@mantine/core'
 
 type CategoryPickerProps = { categories: string[]; value: string; onChange: (value: string) => void }
 
 export function CategoryPicker({ categories, value, onChange }: CategoryPickerProps) {
+  const colorScheme = useComputedColorScheme('light')
   return (
     <Paper component="section" p="md">
       <Text mb="sm" size="sm" fw={600}>选择分类</Text>
@@ -27,7 +28,8 @@ export function CategoryPicker({ categories, value, onChange }: CategoryPickerPr
                 h={40}
                 style={{
                   borderRadius: 14,
-                  background: active ? visual.color : visual.background,
+                  // 未选中用浅色/暗色底，选中用实色底（底色随配色方案切换，见 getCategoryTileBackground）
+                  background: active ? visual.color : getCategoryTileBackground(visual, colorScheme),
                   transition: 'background-color 120ms ease, transform 120ms ease',
                   transform: active ? 'scale(1.06)' : undefined,
                 }}

@@ -47,7 +47,7 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
             <CategoryEmoji category={transaction.category} />
             {transaction.category}
           </Group>
-          <Text fw={700} fz={38} c={isIncome ? 'teal.7' : 'red.6'}>
+          <Text fw={600} fz={38} c={isIncome ? 'teal.7' : undefined}>
             {isIncome ? '+' : '-'}{formatMoney(transaction.amount)}
           </Text>
           <Text size="sm" c="dimmed">{isIncome ? '收入' : '支出'}</Text>
