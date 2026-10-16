@@ -91,13 +91,24 @@ function MonthRoute() {
 function TransactionDetailRoute() {
   const { id = '' } = useParams(); const data = useAppData(); const navigate = useNavigate(); const transaction = data.transactions.find((item) => item.id === id)
   if (!transaction) return <NotFoundPage />
-  return <TransactionDetailPage transaction={transaction} onBack={() => navigate(-1)} onDeleted={async (transactionId) => { await data.removeTransaction(transactionId); navigate('/') }} onEdit={() => navigate(`/transactions/${id}/edit`)} />
+  return <TransactionDetailPage transaction={transaction} onBack={() => navigate(-1)} onDeleted={async (transactionId) => { await data.removeTransaction(transactionId); navigate('/') }} onEdit={() => navigate(`/transactions/${id}/edit`, { state: { fromTransactionDetail: true } })} />
 }
 
 function EditTransactionRoute({ viewportHeight }: { viewportHeight: number }) {
   const { id = '' } = useParams(); const data = useAppData(); const navigate = useNavigate(); const transaction = data.transactions.find((item) => item.id === id)
+  const location = useLocation()
+
+  async function handleSaved() {
+    await data.reloadTransactions()
+    if (location.state?.fromTransactionDetail && window.history.state?.idx >= 2) {
+      navigate(-2)
+    } else {
+      navigate('/', { replace: true })
+    }
+  }
+
   if (!transaction) return <NotFoundPage />
-  return <EditTransactionPage transaction={transaction} viewportHeight={viewportHeight} onCancel={() => navigate(-1)} onSaved={async () => { await data.reloadTransactions(); navigate(`/transactions/${id}`) }} />
+  return <EditTransactionPage transaction={transaction} viewportHeight={viewportHeight} onCancel={() => navigate(-1)} onSaved={handleSaved} />
 }
 
 function SettingsRoute() {

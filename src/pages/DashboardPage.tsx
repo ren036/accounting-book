@@ -13,6 +13,7 @@ import { ArrowRight, ChevronDown, ImagePlus, RotateCcw } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
 import { EmptyState } from '../ui/display'
 import { PageLayout } from '../ui/layout'
+import { ImageCropModal } from '../components/ImageCropModal'
 type DashboardPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
@@ -30,6 +31,8 @@ type DashboardPageProps = {
 export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onBalanceCardBackgroundChange }: DashboardPageProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const backgroundInputRef = useRef<HTMLInputElement | null>(null)
+  const balanceCardRef = useRef<HTMLDivElement | null>(null)
+  const [pendingBackground, setPendingBackground] = useState<{ source: string; aspectRatio: number } | null>(null)
   const month = currentMonth()
   const summary = summarizeMonth(transactions, month)
   const budget = budgets.find((item) => item.month === month)
@@ -53,8 +56,13 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
       return
     }
 
-    await onBalanceCardBackgroundChange(await readFileAsDataUrl(file))
-    showMessage('背景已更新')
+    try {
+      const source = await readFileAsDataUrl(file)
+      const card = balanceCardRef.current?.getBoundingClientRect()
+      setPendingBackground({ source, aspectRatio: card && card.height > 0 ? card.width / card.height : 2 })
+    } catch {
+      showMessage('读取图片失败，请重试')
+    }
   }
 
   function handleBackgroundButton() {
@@ -69,6 +77,7 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
   return (
     <PageLayout gap="xs" headerGap="xs" contentGap="xs" header={<>
         <Paper
+          ref={balanceCardRef}
           className="ledger-surface"
           pos="relative"
           mih={152}
@@ -107,6 +116,16 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
           </Group>
           <Text mt={4} fz="clamp(30px, 10vw, 38px)" fw={750} lh={1.15} style={{ letterSpacing: '-0.035em' }}>{formatPrivateMoney(disposableBalance, savingsAmountsHidden)}</Text>
           <Box component="input" ref={backgroundInputRef} display="none" type="file" accept="image/*" onChange={handleBackgroundFile} />
+          {pendingBackground && <ImageCropModal
+            key={pendingBackground.source}
+            source={pendingBackground.source}
+            aspectRatio={pendingBackground.aspectRatio}
+            onClose={() => setPendingBackground(null)}
+            onSave={async (value) => {
+              await onBalanceCardBackgroundChange(value)
+              showMessage('背景已更新')
+            }}
+          />}
           <Group mt="auto" gap="xl" pt="md" wrap="nowrap" style={{ borderTop: `1px solid ${balanceCardBackground ? 'rgba(255,255,255,.3)' : 'var(--book-border)'}` }}>
             <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>收入 <Text component="span" c={balanceCardBackground ? 'white' : 'teal.7'} fw={650}>{formatMoney(summary.income)}</Text></Text>
             <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>支出 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(summary.expense)}</Text></Text>
