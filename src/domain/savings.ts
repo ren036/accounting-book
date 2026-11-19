@@ -1,5 +1,5 @@
 import type { Transaction } from './transaction'
-import { formatLocalDateTime } from '../lib/dates'
+import { formatLocalDateTime, shiftMonth } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 
 type SavingsBucketKind = 'general' | 'goal'
@@ -146,6 +146,20 @@ export function summarizeSavingsMonths(movements: SavingsMovement[], year: strin
     const totals = monthlyTotals[month] ?? { deposits: 0, withdrawals: 0 }
     const deposits = roundMoney(totals.deposits)
     const withdrawals = roundMoney(totals.withdrawals)
+    return { month, deposits, withdrawals, net: roundMoney(deposits - withdrawals) }
+  })
+}
+
+export function summarizeRecentSavingsMonths(movements: SavingsMovement[], throughMonth: string): MonthlySavingsSummary[] {
+  const months = Array.from({ length: 6 }, (_, index) => shiftMonth(throughMonth, index - 5))
+  const totals = new Map(months.map((month) => [month, { deposits: 0, withdrawals: 0 }]))
+  for (const movement of movements) {
+    const total = totals.get(movement.occurredAt.slice(0, 7))
+    if (total) total[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += movement.amount
+  }
+  return months.map((month) => {
+    const total = totals.get(month)!
+    const deposits = roundMoney(total.deposits), withdrawals = roundMoney(total.withdrawals)
     return { month, deposits, withdrawals, net: roundMoney(deposits - withdrawals) }
   })
 }

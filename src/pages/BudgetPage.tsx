@@ -7,6 +7,7 @@ import { currentMonth } from '../lib/dates'
 import { deleteBudget, saveBudget } from '../lib/db'
 import { formatMoney, roundMoney } from '../lib/money'
 import { confirmAction, showMessage } from '../ui/feedback'
+import { useAsyncAction } from '../hooks/useAsyncAction'
 
 type BudgetPageProps = {
   transactions: Transaction[]
@@ -16,6 +17,7 @@ type BudgetPageProps = {
 }
 
 export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: BudgetPageProps) {
+  const { busy, run } = useAsyncAction()
   const [month, setMonth] = useState(currentMonth())
   const activeBudget = useMemo(() => budgets.find((budget) => budget.month === month), [budgets, month])
   const [amount, setAmount] = useState('')
@@ -84,7 +86,7 @@ export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: Bu
           </Stack>
         </Paper>
 
-        <Paper component="form" p="lg" onSubmit={handleSave}>
+        <Paper component="form" p="lg" onSubmit={(event) => { event.preventDefault(); void run(() => handleSave(event)) }}>
           <Stack gap="md">
             <NumberInput
               label="预算金额"
@@ -94,8 +96,8 @@ export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: Bu
               value={amount}
               onChange={(value) => setAmount(String(value))}
             />
-            <Button type="submit">{activeBudget ? '更新预算' : '设置预算'}</Button>
-            {activeBudget && <Button color="red" variant="subtle" type="button" onClick={handleDelete}>清除本月预算</Button>}
+            <Button type="submit" loading={busy}>{activeBudget ? '更新预算' : '设置预算'}</Button>
+            {activeBudget && <Button color="red" variant="subtle" type="button" disabled={busy} onClick={() => void run(handleDelete)}>清除本月预算</Button>}
           </Stack>
         </Paper>
     </Stack>

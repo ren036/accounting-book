@@ -1,24 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Box, Button, Divider, FileInput, Group, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
+import { Alert, Box, Button, Divider, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
 import { HardDrive, Moon, Sun } from 'lucide-react'
-import { serializeBackup } from '../lib/backup'
+import { serializeBackup, type BackupData } from '../lib/backup'
 import { createBackupFileName } from '../lib/backupFileName'
 import { parseImportFile } from '../lib/importBackup'
 import {
   clearAllData,
-  getPreference,
-  listSavingsBuckets,
-  listSavingsMovements,
-  listTransactions,
-  saveSavingsBuckets,
-  saveSavingsMovements,
-  saveTransactions,
-  setPreference
+  getBackupStatus, importBackupData, loadBackupSnapshot, recordBackupExport, type ImportMode,
 } from '../lib/db'
 import { downloadBlob } from '../lib/download'
 import { getStorageMode } from '../lib/storageMode'
 import { formatStorageSize, getLocalStorageInfo, type LocalStorageInfo } from '../lib/localStorageInfo'
 import { confirmAction } from '../ui/feedback'
+import { useAsyncAction } from '../hooks/useAsyncAction'
 
 const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -37,7 +31,10 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme()
   const [message, setMessage] = useState('')
   const [selectedImportFile, setSelectedImportFile] = useState<File | null>(null)
-  const [isImporting, setIsImporting] = useState(false)
+  const { busy, run } = useAsyncAction()
+  const [preview, setPreview] = useState<BackupData | null>(null)
+  const [importMode, setImportMode] = useState<ImportMode>('merge')
+  const [backupStatus, setBackupStatus] = useState<Awaited<ReturnType<typeof getBackupStatus>> | null>(null)
   const [localStorageInfo, setLocalStorageInfo] = useState<LocalStorageInfo | null | undefined>(undefined)
   const storageMode = getStorageMode()
 
@@ -51,6 +48,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
 
   useEffect(() => {
     void refreshLocalStorageInfo()
+    void getBackupStatus().then(setBackupStatus).catch(() => setMessage('无法读取备份状态，请重试'))
   }, [refreshLocalStorageInfo])
 
   function handleColorSchemeChange(value: string) {
@@ -63,12 +61,14 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
 
   async function handleJsonExport() {
     try {
-      const data = await loadBackupData()
+      const { data, revision } = await loadBackupSnapshot()
       const blob = new Blob([serializeBackup(data)], {
         type: 'application/json'
       })
 
       downloadBlob(blob, createBackupFileName('json'))
+      await recordBackupExport(revision)
+      setBackupStatus(await getBackupStatus())
       setMessage('JSON 备份已开始下载。')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导出失败。')
@@ -78,12 +78,14 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
   async function handleExcelExport() {
     try {
       const { serializeExcelBackup } = await import('../lib/excelBackup')
-      const { transactions, savingsBuckets, savingsMovements, openingDisposableBalance } = await loadBackupData()
+      const { data: { transactions, savingsBuckets, savingsMovements, openingDisposableBalance }, revision } = await loadBackupSnapshot()
       const blob = new Blob([serializeExcelBackup(transactions, savingsBuckets, savingsMovements, openingDisposableBalance)], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       })
 
       downloadBlob(blob, createBackupFileName('xlsx'))
+      await recordBackupExport(revision)
+      setBackupStatus(await getBackupStatus())
       setMessage('Excel 备份已开始下载。')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导出失败。')
@@ -97,25 +99,22 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
     }
 
     try {
-      setIsImporting(true)
       const importResult = await parseImportFile(selectedImportFile)
-
-      await saveTransactions(importResult.data.transactions)
-      await Promise.all([
-        saveSavingsBuckets(importResult.data.savingsBuckets),
-        saveSavingsMovements(importResult.data.savingsMovements),
-        setPreference('opening-disposable-balance', String(importResult.data.openingDisposableBalance))
-      ])
-
-      await onChanged()
-      await refreshLocalStorageInfo()
-      setMessage(importResult.message)
+      setPreview(importResult.data)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导入失败。')
-    } finally {
-      setIsImporting(false)
-      setSelectedImportFile(null)
     }
+  }
+
+  async function confirmImport() {
+    if (!preview) return
+    await importBackupData(preview, importMode)
+    setPreview(null)
+    setSelectedImportFile(null)
+    await onChanged()
+    await refreshLocalStorageInfo()
+    setBackupStatus(await getBackupStatus())
+    setMessage(importMode === 'restore' ? '已恢复账单、储蓄与初始余额，本机预算已保留。' : '已合并账单与储蓄，本机初始余额和预算已保留。')
   }
 
   async function handleClearAll() {
@@ -131,6 +130,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
     await clearAllData()
     await onChanged()
     await refreshLocalStorageInfo()
+    setBackupStatus(await getBackupStatus())
     setMessage('已清空全部数据。')
   }
 
@@ -160,31 +160,36 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
           <Text fw={700}>数据与存储</Text>
           <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
           <LocalStorageCard info={localStorageInfo} />
+          {backupStatus && <Box mt="sm">
+            <Text size="sm">{backupStatus.lastExportAt ? `上次发起导出：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
+            <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。下载后请确认文件已保存。</Text>
+          </Box>}
         </Box>
 
         <Divider />
 
-        <Button type="button" onClick={handleJsonExport}>
+        <Button type="button" disabled={busy} onClick={() => void run(handleJsonExport)}>
           导出 JSON
         </Button>
-        <Button color="blue" type="button" onClick={handleExcelExport}>
+        <Button color="blue" type="button" disabled={busy} onClick={() => void run(handleExcelExport)}>
           导出 Excel
         </Button>
         <FileInput
           label="导入备份"
           accept=".json,.xls,.xlsx,application/json"
           value={selectedImportFile}
+          disabled={busy}
           onChange={(file) => {
             setSelectedImportFile(file)
             setMessage(file ? `已选择文件：${file.name}` : '')
           }}
           clearable
         />
-        <Button type="button" onClick={handleImport} disabled={!selectedImportFile} loading={isImporting}>
-          {isImporting ? '导入中...' : '导入'}
+        <Button type="button" onClick={() => void run(handleImport)} disabled={!selectedImportFile || busy}>
+          预览导入
         </Button>
 
-        <Button color="red" variant="light" type="button" onClick={handleClearAll}>
+        <Button color="red" variant="light" type="button" disabled={busy} onClick={() => void run(handleClearAll)}>
           清空全部数据
         </Button>
 
@@ -195,24 +200,21 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
         </Text>
         </Stack>
       </Paper>
+      <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title="确认导入内容" centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
+        {preview && <Stack>
+          <Text size="sm">账单 {preview.transactions.length} 笔 · 储蓄目标 {preview.savingsBuckets.length} 项 · 储蓄流水 {preview.savingsMovements.length} 条</Text>
+          <SegmentedControl disabled={busy} fullWidth value={importMode} onChange={(value) => setImportMode(value as ImportMode)} data={[{ value: 'merge', label: '合并到本机' }, { value: 'restore', label: '恢复账单与储蓄' }]} />
+          <Alert color={importMode === 'restore' ? 'orange' : 'blue'}>
+            {importMode === 'restore'
+              ? '将替换本机全部账单、储蓄目标、储蓄流水和初始余额。本机预算与外观设置会保留。建议先导出当前数据。'
+              : '保留本机现有记录；相同 ID 使用文件中的记录覆盖。本机初始余额与预算保持不变。换手机恢复余额请选择“恢复账单与储蓄”。'}
+          </Alert>
+          <Button color={importMode === 'restore' ? 'orange' : 'ink'} loading={busy} onClick={() => void run(confirmImport)}>{importMode === 'restore' ? '确认替换并恢复' : '确认合并'}</Button>
+        </Stack>}
+      </Modal>
     </Box>
   )
 }
-async function loadBackupData() {
-  const [transactions, savingsBuckets, savingsMovements, openingBalanceText] = await Promise.all([
-    listTransactions(),
-    listSavingsBuckets(),
-    listSavingsMovements(),
-    getPreference('opening-disposable-balance')
-  ])
-  return {
-    transactions,
-    savingsBuckets,
-    savingsMovements,
-    openingDisposableBalance: Number(openingBalanceText ?? 0)
-  }
-}
-
 function LocalStorageCard({ info }: { info: LocalStorageInfo | null | undefined }) {
   const description = info === undefined
     ? '正在读取存储空间...'

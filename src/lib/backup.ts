@@ -1,6 +1,7 @@
-import { isSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
+import { type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
 import { formatLocalDateTime, isSupportedOccurredAt } from './dates'
+import { requireDate, requireMoney, requireUniqueIds, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
 
 type BackupFile = {
   version: 2
@@ -48,51 +49,29 @@ export function serializeBackup(data: BackupData): string {
 }
 
 export function parseBackup(content: string): BackupData {
-  const parsed = JSON.parse(content) as BackupFile
-
-  if (parsed.version !== 2 || !Array.isArray(parsed.transactions)) {
+  const parsed: unknown = JSON.parse(content)
+  if (!parsed || typeof parsed !== 'object' || !('version' in parsed) || parsed.version !== 2 || !('exportedAt' in parsed)) {
     throw new Error('备份文件格式不正确')
   }
-  requireSupportedOccurredAt(parsed.exportedAt)
+  requireDate(parsed.exportedAt)
+  return validateBackupData(parsed)
+}
 
-  const transactions = parsed.transactions
-    .map((transaction) => ({
-      id: transaction.id,
-      type: transaction.type,
-      amount: transaction.amount,
-      category: transaction.category,
-      note: transaction.note,
-      occurredAt: requireSupportedOccurredAt(transaction.occurredAt),
-      includeInBudget: transaction.includeInBudget
-    }))
-
-  if (!Array.isArray(parsed.savingsBuckets) || !Array.isArray(parsed.savingsMovements)) {
-    throw new Error('备份文件中的储蓄数据格式不正确')
+export function validateBackupData(value: unknown): BackupData {
+  if (!value || typeof value !== 'object') throw new Error('备份文件格式不正确')
+  const data = value as Record<string, unknown>
+  if (!Array.isArray(data.transactions) || !Array.isArray(data.savingsBuckets) || !Array.isArray(data.savingsMovements)) throw new Error('备份缺少账单或储蓄数据')
+  const result = {
+    transactions: data.transactions.map(validateTransaction),
+    savingsBuckets: data.savingsBuckets.map(validateBucket),
+    savingsMovements: data.savingsMovements.map(validateMovement),
+    openingDisposableBalance: requireMoney(data.openingDisposableBalance, '初始余额', false),
   }
-
-  return {
-    transactions,
-    savingsBuckets: parsed.savingsBuckets.map((bucket) => ({
-      id: bucket.id,
-      kind: bucket.kind,
-      name: bucket.name,
-      targetAmount: bucket.targetAmount,
-      targetDate: bucket.targetDate,
-      createdAt: requireSupportedOccurredAt(bucket.createdAt),
-      status: requireSavingsBucketStatus(bucket.status)
-    })),
-    savingsMovements: parsed.savingsMovements.map((movement) => ({
-      id: movement.id,
-      bucketId: movement.bucketId,
-      type: movement.type,
-      amount: movement.amount,
-      occurredAt: requireSupportedOccurredAt(movement.occurredAt),
-      note: movement.note
-    })),
-    openingDisposableBalance: Number.isFinite(parsed.openingDisposableBalance)
-      ? parsed.openingDisposableBalance
-      : 0
-  }
+  requireUniqueIds(result.transactions, '账单')
+  requireUniqueIds(result.savingsBuckets, '储蓄目标')
+  requireUniqueIds(result.savingsMovements, '储蓄流水')
+  validateSavingsLedger(result.savingsBuckets, result.savingsMovements)
+  return result
 }
 
 function requireSupportedOccurredAt(value: unknown): string {
@@ -101,9 +80,4 @@ function requireSupportedOccurredAt(value: unknown): string {
     throw new Error('备份文件包含不支持的日期时间格式，只支持 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss')
   }
   return occurredAt
-}
-
-function requireSavingsBucketStatus(value: unknown): SavingsBucket['status'] {
-  if (!isSavingsBucketStatus(value)) throw new Error('备份文件包含不支持的储蓄状态')
-  return value
 }

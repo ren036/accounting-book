@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Box, Button, Group, Menu, Paper, Progress, Stack, Text, Title, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, Stack, Text, Title, UnstyledButton } from '@mantine/core'
 import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
@@ -9,11 +9,13 @@ import { summarizeBudget } from '../domain/budget'
 import { searchTransactions } from '../domain/transaction'
 import { currentMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
-import { ArrowRight, ChevronDown, ImagePlus, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
 import { EmptyState } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 import { ImageCropModal } from '../components/ImageCropModal'
+import { usePageState } from '../context/PageStateContext'
+import { useAsyncAction } from '../hooks/useAsyncAction'
 type DashboardPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
@@ -21,6 +23,7 @@ type DashboardPageProps = {
   disposableBalance: number
   totalSavings: number
   savingsAmountsHidden: boolean
+  onToggleAmountsHidden: () => Promise<void>
   onOpen: (id: string) => void
   onCreate: () => void
   onOpenBudget: () => void
@@ -28,8 +31,9 @@ type DashboardPageProps = {
   onBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
 
-export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onBalanceCardBackgroundChange }: DashboardPageProps) {
-  const [searchQuery, setSearchQuery] = useState('')
+export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onBalanceCardBackgroundChange }: DashboardPageProps) {
+  const [searchQuery, setSearchQuery] = usePageState('dashboard-search', '')
+  const { busy, run } = useAsyncAction()
   const backgroundInputRef = useRef<HTMLInputElement | null>(null)
   const balanceCardRef = useRef<HTMLDivElement | null>(null)
   const [pendingBackground, setPendingBackground] = useState<{ source: string; aspectRatio: number } | null>(null)
@@ -97,7 +101,7 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
           }}
         >
           <Group justify="space-between" align="center" wrap="nowrap">
-            <Text size="sm" c={balanceCardBackground ? 'rgba(255,255,255,.85)' : 'dimmed'} fw={500}>可支配余额</Text>
+            <Group gap={4}><Text size="sm" c={balanceCardBackground ? 'rgba(255,255,255,.85)' : 'dimmed'} fw={500}>可支配余额</Text><ActionIcon disabled={busy} color="gray" c="inherit" variant="transparent" aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>{savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}</ActionIcon></Group>
             <Menu position="bottom-end" shadow="md">
               <Menu.Target>
                 <Button size="compact-xs" color={balanceCardBackground ? 'gray' : 'dark'} variant={balanceCardBackground ? 'white' : 'subtle'} rightSection={<ChevronDown size={12} />}>
@@ -108,7 +112,7 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
                 <Menu.Item leftSection={<ImagePlus size={15} />} onClick={handleBackgroundButton}>
                   更换背景
                 </Menu.Item>
-                <Menu.Item leftSection={<RotateCcw size={15} />} disabled={!balanceCardBackground} onClick={() => void handleResetBackground()}>
+                <Menu.Item leftSection={<RotateCcw size={15} />} disabled={!balanceCardBackground || busy} onClick={() => void run(handleResetBackground)}>
                   恢复默认
                 </Menu.Item>
               </Menu.Dropdown>

@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx'
 import { isSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import type { Transaction, TransactionType } from '../domain/transaction'
 import { isSupportedOccurredAt } from './dates'
-import { roundMoney } from './money'
+import { requireMoney } from './dataValidation'
+import { validateBackupData } from './backup'
 
 type ExcelImportResult = {
   transactions: Transaction[]
@@ -53,28 +54,29 @@ export function parseExcelBackup(buffer: ArrayBuffer): ExcelImportResult | null 
   if (!rows || !hasHeaders(rows[0], exportedHeaders)) return null
 
   const transactions: Transaction[] = []
-  let skipped = 0
-  for (const row of rows.slice(1)) {
+  for (const [index, row] of rows.slice(1).entries()) {
+    if (isEmptyRow(row)) continue
     const transaction = parseExportedRow(row)
     if (transaction) transactions.push(transaction)
-    else if (!isEmptyRow(row)) skipped += 1
+    else throw new Error(`Transactions 第 ${index + 2} 行无效，未导入任何数据`)
   }
 
   const bucketRows = readRows(workbook, 'SavingsBuckets')
   const movementRows = readRows(workbook, 'SavingsMovements')
   const preferenceRows = readRows(workbook, 'Preferences')
   if (!bucketRows || !movementRows || !preferenceRows) return null
-  const savingsBuckets = bucketRows.slice(1).map(parseBucketRow).filter(isPresent)
-  const savingsMovements = movementRows.slice(1).map(parseMovementRow).filter(isPresent)
+  if (!hasHeaders(bucketRows[0], ['id', 'kind', 'name', 'targetAmount', 'targetDate', 'createdAt', 'status'])
+    || !hasHeaders(movementRows[0], ['id', 'bucketId', 'type', 'amount', 'occurredAt', 'note'])
+    || !hasHeaders(preferenceRows[0], ['key', 'value'])) throw new Error('储蓄工作表表头不正确')
+  const savingsBuckets = parseRows(bucketRows, parseBucketRow, 'SavingsBuckets')
+  const savingsMovements = parseRows(movementRows, parseMovementRow, 'SavingsMovements')
   const openingRow = preferenceRows.find((row) => String(row[0]) === 'openingDisposableBalance')
-  const openingDisposableBalance = Number(openingRow?.[1] ?? 0)
+  if (!openingRow || String(openingRow[1] ?? '').trim() === '') throw new Error('备份缺少初始余额')
+  const openingDisposableBalance = Number(openingRow[1])
 
   return {
-    transactions,
-    savingsBuckets,
-    savingsMovements,
-    openingDisposableBalance: Number.isFinite(openingDisposableBalance) ? openingDisposableBalance : 0,
-    skipped
+    ...validateBackupData({ transactions, savingsBuckets, savingsMovements, openingDisposableBalance }),
+    skipped: 0
   }
 }
 
@@ -86,6 +88,7 @@ function parseExportedRow(row: unknown[]): Transaction | null {
   const category = String(row[3] ?? '').trim()
   const note = String(row[4] ?? '').trim()
   const occurredAt = String(row[5] ?? '').trim()
+  if (row[6] !== undefined && row[6] !== '' && row[6] !== true && row[6] !== false && !['true', 'false'].includes(String(row[6]).toLowerCase())) return null
   if (!id || !type || amount === null || !category || !isSupportedOccurredAt(occurredAt)) return null
   return { id, type, amount, category, note, occurredAt, includeInBudget: row[6] !== false && String(row[6]).toLowerCase() !== 'false' }
 }
@@ -99,7 +102,8 @@ function parseBucketRow(row: unknown[]): SavingsBucket | null {
   const createdAt = String(row[5] ?? '').trim()
   const status = String(row[6] ?? '')
   if (!id || !name || !isSupportedOccurredAt(createdAt) || !isSavingsBucketStatus(status) || (kind !== 'general' && kind !== 'goal')) return null
-  return { id, kind, name, targetAmount: targetAmount !== null && Number.isFinite(targetAmount) ? targetAmount : null, targetDate: String(row[4] ?? '').trim() || null, createdAt, status }
+  if (targetAmount !== null && (!Number.isFinite(targetAmount) || targetAmount <= 0)) return null
+  return { id, kind, name, targetAmount, targetDate: String(row[4] ?? '').trim() || null, createdAt, status }
 }
 
 function parseMovementRow(row: unknown[]): SavingsMovement | null {
@@ -119,9 +123,20 @@ function readRows(workbook: XLSX.WorkBook, sheetName: string): unknown[][] | nul
 
 function hasHeaders(row: unknown[] | undefined, headers: string[]): boolean { return Boolean(row && headers.every((header, index) => String(row[index] ?? '').trim() === header)) }
 function isEmptyRow(row: unknown[]): boolean { return row.length === 0 || row.every((cell) => String(cell ?? '').trim() === '') }
-function isPresent<T>(value: T | null): value is T { return value !== null }
+function parseRows<T>(rows: unknown[][], parse: (row: unknown[]) => T | null, sheet: string): T[] {
+  return rows.slice(1).flatMap((row, index) => {
+    if (isEmptyRow(row)) return []
+    const item = parse(row)
+    if (!item) throw new Error(`${sheet} 第 ${index + 2} 行无效，未导入任何数据`)
+    return [item]
+  })
+}
 function parseType(value: unknown): TransactionType | null { const text = String(value ?? '').trim(); return text === 'income' || text === 'expense' ? text : null }
-function parseAmount(value: unknown): number | null { const amount = typeof value === 'number' ? value : Number(String(value ?? '').trim()); return Number.isFinite(amount) && amount > 0 ? roundMoney(amount) : null }
+function parseAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const amount = typeof value === 'number' ? value : Number(value.trim())
+  try { return requireMoney(amount) } catch { return null }
+}
 
 function requireSupportedOccurredAt(value: string): string {
   if (!isSupportedOccurredAt(value)) {

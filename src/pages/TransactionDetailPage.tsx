@@ -5,6 +5,7 @@ import { getTransactionNoteDisplay } from '../domain/transaction'
 import { formatMoney } from '../lib/money'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { confirmAction } from '../ui/feedback'
+import { useAsyncAction } from '../hooks/useAsyncAction'
 
 type TransactionDetailPageProps = {
   transaction: Transaction
@@ -14,6 +15,7 @@ type TransactionDetailPageProps = {
 }
 
 export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }: TransactionDetailPageProps) {
+  const { busy, run } = useAsyncAction()
   const isIncome = transaction.type === 'income'
   const note = getTransactionNoteDisplay(transaction.note)
 
@@ -35,7 +37,7 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
           <ArrowLeft size={22} />
         </ActionIcon>
         <Title order={2} size="h4">账单详情</Title>
-        <ActionIcon color="red" variant="subtle" size="lg" aria-label="删除账单" onClick={handleDelete}>
+        <ActionIcon disabled={busy} color="red" variant="subtle" size="lg" aria-label="删除账单" onClick={() => void run(handleDelete)}>
           <Trash2 size={21} />
         </ActionIcon>
       </Group>

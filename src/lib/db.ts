@@ -2,6 +2,10 @@ import Dexie, { type Table } from 'dexie'
 import type { Transaction } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
 import { createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
+import { getBucketBalance } from '../domain/savings'
+import { validateBackupData, type BackupData } from './backup'
+import { requireMoney, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
+import { formatLocalDateTime } from './dates'
 
 type StoredTransaction = Omit<Transaction, 'includeInBudget'> & {
   includeInBudget?: boolean
@@ -20,7 +24,7 @@ type LegacyLinkedTransaction = Transaction & { savingsMovementId?: string }
 type LegacyLinkedMovement = SavingsMovement & { linkedTransactionId?: string }
 type LegacySavingsBucket = Omit<SavingsBucket, 'status'> & { status: SavingsBucket['status'] | 'completed' | 'consumed' | 'archived' }
 
-class AccountingDatabase extends Dexie {
+export class AccountingDatabase extends Dexie {
   transactions!: Table<Transaction, string>
   budgets!: Table<MonthlyBudget, string>
   preferences!: Table<AppPreference, string>
@@ -132,22 +136,32 @@ function stripLegacyTimezoneTime(value: string): string {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) ? value.slice(0, 10) : value
 }
 
-const db = new AccountingDatabase()
+export const db = new AccountingDatabase()
+
+async function mutateData(action: () => Promise<void>): Promise<void> {
+  await db.transaction('rw', [db.transactions, db.savingsBuckets, db.savingsMovements, db.preferences], async () => {
+    await action()
+    const revision = Number(await getPreference('data-revision') ?? 0) + 1
+    await db.preferences.put({ key: 'data-revision', value: String(revision) })
+  })
+}
 
 export async function listTransactions(): Promise<Transaction[]> {
   return db.transactions.orderBy('occurredAt').reverse().toArray()
 }
 
 export async function saveTransaction(transaction: Transaction): Promise<void> {
-  await db.transactions.put(transaction)
+  const valid = validateTransaction(transaction)
+  await mutateData(async () => { await db.transactions.put(valid) })
 }
 
 export async function saveTransactions(transactions: Transaction[]): Promise<void> {
-  await db.transactions.bulkPut(transactions)
+  const valid = transactions.map(validateTransaction)
+  await mutateData(async () => { await db.transactions.bulkPut(valid) })
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
-  await db.transactions.delete(id)
+  await mutateData(async () => { await db.transactions.delete(id) })
 }
 
 export async function clearAllData(): Promise<void> {
@@ -165,42 +179,61 @@ export async function listSavingsBuckets(): Promise<SavingsBucket[]> {
 }
 
 export async function ensureGeneralSavingsBucket(): Promise<SavingsBucket> {
-  const existing = await db.savingsBuckets.get(GENERAL_SAVINGS_BUCKET_ID)
-  if (existing) return existing
-  const bucket = createGeneralSavingsBucket()
-  await db.savingsBuckets.put(bucket)
-  return bucket
-}
-
-export async function saveSavingsBucket(bucket: SavingsBucket, refundMovement?: SavingsMovement): Promise<void> {
-  if (!refundMovement) {
+  return db.transaction('rw', db.savingsBuckets, async () => {
+    const existing = await db.savingsBuckets.get(GENERAL_SAVINGS_BUCKET_ID)
+    if (existing) return existing
+    const bucket = createGeneralSavingsBucket()
     await db.savingsBuckets.put(bucket)
-    return
-  }
-  await db.transaction('rw', db.savingsBuckets, db.savingsMovements, async () => {
-    await db.savingsBuckets.put(bucket)
-    await db.savingsMovements.put(refundMovement)
+    return bucket
   })
 }
 
-export async function saveSavingsBuckets(buckets: SavingsBucket[]): Promise<void> {
-  await db.savingsBuckets.bulkPut(buckets)
+export async function saveSavingsBucket(value: SavingsBucket): Promise<void> {
+  const bucket = validateBucket(value)
+  await mutateData(async () => {
+    const previous = await db.savingsBuckets.get(bucket.id)
+    if (previous && previous.kind !== bucket.kind) throw new Error('不能修改储蓄类型')
+    if (previous && previous.status !== 'active' && previous.status !== bucket.status) throw new Error('已结束的专项不能修改状态')
+    if (!previous && bucket.status !== 'active') throw new Error('新建专项必须为存钱中')
+    if (previous?.status === 'active' && bucket.status === 'cancelled') {
+      const balance = getBucketBalance(await db.savingsMovements.where('bucketId').equals(bucket.id).toArray(), bucket.id)
+      if (balance > 0) await db.savingsMovements.put({
+        id: crypto.randomUUID(), bucketId: bucket.id, type: 'withdrawal', amount: balance,
+        occurredAt: formatLocalDateTime(), note: '取消专项自动退回',
+      })
+    }
+    await db.savingsBuckets.put(bucket)
+    validateSavingsLedger(await db.savingsBuckets.toArray(), await db.savingsMovements.toArray())
+  })
 }
 
 export async function listSavingsMovements(): Promise<SavingsMovement[]> {
   return db.savingsMovements.orderBy('occurredAt').reverse().toArray()
 }
 
-export async function saveSavingsMovement(movement: SavingsMovement): Promise<void> {
-  await db.savingsMovements.put(movement)
-}
-
-export async function saveSavingsMovements(movements: SavingsMovement[]): Promise<void> {
-  await db.savingsMovements.bulkPut(movements)
+export async function saveSavingsMovement(value: SavingsMovement): Promise<void> {
+  const movement = validateMovement(value)
+  await mutateData(async () => {
+    const bucket = await db.savingsBuckets.get(movement.bucketId)
+    if (!bucket || bucket.status !== 'active') throw new Error('已结束或不存在的专项不能存取')
+    const previous = await db.savingsMovements.get(movement.id)
+    if (previous && previous.bucketId !== movement.bucketId) throw new Error('不能修改流水所属储蓄')
+    await db.savingsMovements.put(movement)
+    const movements = await db.savingsMovements.toArray()
+    validateSavingsLedger(await db.savingsBuckets.toArray(), movements)
+    if (movement.type === 'deposit' && bucket.targetAmount && getBucketBalance(movements, bucket.id) > bucket.targetAmount) throw new Error('存入后将超过目标金额')
+  })
 }
 
 export async function deleteSavingsMovement(id: string): Promise<void> {
-  await db.savingsMovements.delete(id)
+  await mutateData(async () => {
+    const movement = await db.savingsMovements.get(id)
+    if (!movement) return
+    const bucket = await db.savingsBuckets.get(movement.bucketId)
+    if (!bucket || bucket.status !== 'active') throw new Error('已结束的专项不能删除流水')
+    await db.savingsMovements.delete(id)
+    validateSavingsLedger(await db.savingsBuckets.toArray(), await db.savingsMovements.toArray())
+  })
 }
 
 export async function listBudgets(): Promise<MonthlyBudget[]> {
@@ -220,9 +253,58 @@ export async function getPreference(key: string): Promise<string | null> {
 }
 
 export async function setPreference(key: string, value: string | null): Promise<void> {
+  if (key === 'opening-disposable-balance') {
+    requireMoney(Number(value), '初始余额', false)
+    await mutateData(async () => { await db.preferences.put({ key, value: String(Number(value)) }) })
+    return
+  }
   if (value === null) {
     await db.preferences.delete(key)
     return
   }
   await db.preferences.put({ key, value })
+}
+
+export type ImportMode = 'merge' | 'restore'
+
+export async function importBackupData(value: BackupData, mode: ImportMode): Promise<void> {
+  const data = validateBackupData(value)
+  await mutateData(async () => {
+    if (mode === 'restore') {
+      await db.transactions.clear()
+      await db.savingsBuckets.clear()
+      await db.savingsMovements.clear()
+      await db.preferences.put({ key: 'opening-disposable-balance', value: String(data.openingDisposableBalance) })
+    }
+    await db.transactions.bulkPut(data.transactions)
+    await db.savingsBuckets.bulkPut(data.savingsBuckets)
+    await db.savingsMovements.bulkPut(data.savingsMovements)
+    validateSavingsLedger(await db.savingsBuckets.toArray(), await db.savingsMovements.toArray())
+  })
+}
+
+export async function loadBackupSnapshot(): Promise<{ data: BackupData; revision: number }> {
+  return db.transaction('r', [db.transactions, db.savingsBuckets, db.savingsMovements, db.preferences], async () => ({
+    data: {
+      transactions: await listTransactions(), savingsBuckets: await listSavingsBuckets(), savingsMovements: await listSavingsMovements(),
+      openingDisposableBalance: Number(await getPreference('opening-disposable-balance') ?? 0),
+    },
+    revision: Number(await getPreference('data-revision') ?? 0),
+  }))
+}
+
+export async function recordBackupExport(revision: number): Promise<void> {
+  await db.transaction('rw', db.preferences, async () => {
+    await db.preferences.bulkPut([
+      { key: 'last-export-at', value: formatLocalDateTime() },
+      { key: 'last-export-revision', value: String(revision) },
+    ])
+  })
+}
+
+export async function getBackupStatus() {
+  return db.transaction('r', db.preferences, async () => ({
+    lastExportAt: await getPreference('last-export-at'),
+    changes: Math.max(0, Number(await getPreference('data-revision') ?? 0) - Number(await getPreference('last-export-revision') ?? 0)),
+  }))
 }

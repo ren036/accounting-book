@@ -1,9 +1,9 @@
 import { CategoryEmoji, getCategoryTileBackground, getCategoryVisual } from './CategoryEmoji'
 import { Center, Paper, SimpleGrid, Text, UnstyledButton, useComputedColorScheme } from '@mantine/core'
 
-type CategoryPickerProps = { categories: string[]; value: string; onChange: (value: string) => void }
+type CategoryPickerProps = { categories: string[]; value: string; onChange: (value: string) => void; disabled?: boolean }
 
-export function CategoryPicker({ categories, value, onChange }: CategoryPickerProps) {
+export function CategoryPicker({ categories, value, onChange, disabled }: CategoryPickerProps) {
   const colorScheme = useComputedColorScheme('light')
   return (
     <Paper component="section" p="md">
@@ -14,6 +14,7 @@ export function CategoryPicker({ categories, value, onChange }: CategoryPickerPr
           const visual = getCategoryVisual(category)
           return (
             <UnstyledButton
+              disabled={disabled}
               type="button"
               role="radio"
               aria-checked={active}

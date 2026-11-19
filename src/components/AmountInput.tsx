@@ -3,7 +3,7 @@ import { parseAmountExpression, roundMoney } from '../lib/money'
 import { ActionIcon, Box, Button, Divider, Group, Paper, SimpleGrid, Text } from '@mantine/core'
 
 type AmountInputProps = { value: string; onActivateKeyboard: () => void }
-type AmountKeyboardProps = { value: string; onChange: (value: string) => void; onSubmit?: () => void; onDismiss?: () => void }
+type AmountKeyboardProps = { value: string; onChange: (value: string) => void; onSubmit?: () => void; onDismiss?: () => void; disabled?: boolean }
 
 const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'backspace']
 
@@ -29,8 +29,9 @@ export function AmountInput({ value, onActivateKeyboard }: AmountInputProps) {
   )
 }
 
-export function AmountKeyboard({ value, onChange, onSubmit, onDismiss }: AmountKeyboardProps) {
+export function AmountKeyboard({ value, onChange, onSubmit, onDismiss, disabled = false }: AmountKeyboardProps) {
   function press(key: string) {
+    if (disabled) return
     if (key === 'backspace') return onChange(value.slice(0, -1))
     if (key === 'equals') {
       const calculated = parseAmountExpression(value)
@@ -41,7 +42,7 @@ export function AmountKeyboard({ value, onChange, onSubmit, onDismiss }: AmountK
   }
 
   return (
-    <Box bg="var(--book-surface)" p="sm" pt={4} aria-label="金额键盘">
+    <Box component="fieldset" disabled={disabled} m={0} style={{ border: 0, minWidth: 0 }} bg="var(--book-surface)" p="sm" pt={4} aria-label="金额键盘">
       {onDismiss && (
         <ActionIcon type="button" aria-label="收起数字键盘" onClick={onDismiss} variant="transparent" color="gray" w="100%" h={20}>
           <ChevronDown aria-hidden size={17} strokeWidth={2.2} />
@@ -61,7 +62,7 @@ export function AmountKeyboard({ value, onChange, onSubmit, onDismiss }: AmountK
             <Button h="100%" mih={44} type="button" aria-label="输入减号" onClick={() => press('-')} variant="light" color="ink" radius="lg" fz="xl">−</Button>
             <Button h="100%" mih={44} type="button" aria-label="计算金额" onClick={() => press('equals')} variant="light" color="gray" radius="lg" fz="xl">=</Button>
             <Button h="100%" mih={44} px="xs" type="button" onClick={onSubmit} color="ink" radius="lg" leftSection={<Check aria-hidden size={18} />}>
-              完成
+              {disabled ? '保存中' : '完成'}
             </Button>
           </SimpleGrid>
         )}

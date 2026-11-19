@@ -32,7 +32,7 @@ export function TransactionSearchPage({ transactions, query, year, expenseScope,
         <Box w={36} aria-hidden="true" />
       </Group>
       <TextInput
-        autoFocus
+        autoFocus={!query}
         aria-label="搜索账单"
         leftSection={<Search aria-hidden="true" size={19} strokeWidth={2.2} />}
         rightSection={query ? <ActionIcon color="ink" variant="light" size="sm" aria-label="清空搜索" onClick={() => onQueryChange('')}><X aria-hidden="true" size={15} /></ActionIcon> : undefined}

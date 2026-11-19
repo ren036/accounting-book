@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Transaction } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
 import { deleteTransaction, ensureGeneralSavingsBucket, getPreference, listBudgets, listSavingsBuckets, listSavingsMovements, listTransactions, setPreference } from '../lib/db'
@@ -13,6 +13,9 @@ type AppDataContextValue = {
   savingsAmountsHidden: boolean
   balanceCardBackground: string | null
   initialLoading: boolean
+  startupError: string | null
+  retryStartup: () => Promise<void>
+  toggleSavingsAmountsHidden: () => Promise<void>
   reloadTransactions: () => Promise<void>
   reloadBudgets: () => Promise<void>
   reloadSavings: () => Promise<void>
@@ -33,6 +36,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [savingsAmountsHidden, setSavingsAmountsHidden] = useState(false)
   const [balanceCardBackground, setBalanceCardBackground] = useState<string | null>(null)
   const [initialLoading, setInitialLoading] = useState(true)
+  const [startupError, setStartupError] = useState<string | null>(null)
+  const starting = useRef(false)
 
   async function reloadTransactions() { setTransactions(await listTransactions()) }
 
@@ -49,8 +54,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   async function reloadBudgets() { setBudgets(await listBudgets()) }
 
-  async function reloadAllData() {
-    await Promise.all([reloadTransactions(), reloadBudgets(), reloadSavings(), getPreference('balance-card-background').then(setBalanceCardBackground)])
+  const reloadAllData = useCallback(async () => {
+    await ensureGeneralSavingsBucket()
+    const [nextTransactions, nextBudgets, nextBuckets, nextMovements, opening, hidden, background] = await Promise.all([
+      listTransactions(), listBudgets(), listSavingsBuckets(), listSavingsMovements(),
+      getPreference('opening-disposable-balance'), getPreference('savings-amounts-hidden'), getPreference('balance-card-background'),
+    ])
+    if (!Number.isFinite(Number(opening ?? 0))) throw new Error('本机初始余额无效')
+    setTransactions(nextTransactions); setBudgets(nextBudgets); setSavingsBuckets(nextBuckets); setSavingsMovements(nextMovements)
+    setOpeningDisposableBalance(Number(opening ?? 0)); setSavingsAmountsHidden(hidden === 'true'); setBalanceCardBackground(background)
+  }, [])
+
+  const retryStartup = useCallback(async () => {
+    if (starting.current) return
+    starting.current = true
+    setInitialLoading(true)
+    setStartupError(null)
+    try { await reloadAllData() }
+    catch (error) { setStartupError(error instanceof Error ? error.message : '无法读取本机数据') }
+    finally { starting.current = false; setInitialLoading(false) }
+  }, [reloadAllData])
+
+  async function toggleSavingsAmountsHidden() {
+    const next = !savingsAmountsHidden
+    await setPreference('savings-amounts-hidden', String(next))
+    setSavingsAmountsHidden(next)
   }
 
   async function handleOpeningBalanceChange(value: number) {
@@ -69,13 +97,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    let active = true
-    const minimumOpeningTime = new Promise((resolve) => window.setTimeout(resolve, 500))
-    void Promise.allSettled([reloadAllData(), minimumOpeningTime]).then(() => { if (active) setInitialLoading(false) })
-    return () => { active = false }
-  }, [])
+    void retryStartup()
+  }, [retryStartup])
 
-  return <AppDataContext.Provider value={{ transactions, budgets, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden, balanceCardBackground, initialLoading, reloadTransactions, reloadBudgets, reloadSavings, reloadAllData, handleOpeningBalanceChange, handleBalanceCardBackgroundChange, removeTransaction }}>{children}</AppDataContext.Provider>
+  return <AppDataContext.Provider value={{ transactions, budgets, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden, balanceCardBackground, initialLoading, startupError, retryStartup, toggleSavingsAmountsHidden, reloadTransactions, reloadBudgets, reloadSavings, reloadAllData, handleOpeningBalanceChange, handleBalanceCardBackgroundChange, removeTransaction }}>{children}</AppDataContext.Provider>
 }
 
 export function useAppData() {

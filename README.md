@@ -34,7 +34,7 @@
 - Vite：本地开发和生产构建。
 - Dexie：IndexedDB 封装。
 - IndexedDB：浏览器本地账单数据库。
-- antd-mobile：确认弹窗等移动端 UI。
+- Mantine：移动端界面、确认弹窗和提示。
 - lucide-react：图标。
 - vite-plugin-pwa：生成 PWA manifest 和 service worker。
 - xlsx：解析 `.xls` / `.xlsx` Excel 文件。
@@ -43,7 +43,7 @@
 ## 主要依赖
 
 - `react` / `react-dom`：构建单页应用和页面交互。
-- `antd-mobile`：移动端 UI 组件，目前主要用于确认弹窗。
+- `@mantine/core` / `@mantine/modals` / `@mantine/notifications`：界面、确认弹窗与操作反馈。
 - `dexie`：封装 IndexedDB 读写，管理本地账单数据。
 - `xlsx`：生成 Excel 备份文件，解析 `.xls` / `.xlsx` 导入文件。
 - `lucide-react`：页面图标。
@@ -99,6 +99,7 @@ type Transaction = {
   category: string
   note: string
   occurredAt: string
+  includeInBudget: boolean
 }
 ```
 
@@ -159,7 +160,7 @@ http://192.168.x.x:5173
 npm test
 ```
 
-测试覆盖了账单更新、汇总统计、导航、图标、JSON 备份、Excel 导入等逻辑。
+测试覆盖图片裁剪、JSON / Excel 备份往返与异常数据校验、真实日期、储蓄余额约束、跨年趋势、导入事务回滚、旧数据库迁移、保存防连点及失败重试。
 
 ## 生产构建
 
@@ -337,6 +338,17 @@ PWA 使用 service worker 缓存资源，所以更新有时需要重新打开或
 
 恢复数据时，在设置页选择 JSON 文件导入。
 
+JSON 与 Excel 备份均包含账单、储蓄目标、储蓄流水和初始可支配余额，不包含预算及外观设置。
+
+导入前会先校验文件并展示数量，然后选择：
+
+- **合并到本机**：保留现有记录，相同 ID 使用文件内容覆盖；保留本机初始余额和预算。
+- **恢复账单与储蓄**：替换全部账单、储蓄目标与流水，恢复文件中的初始余额；保留本机预算和外观设置。换手机恢复时使用此方式。
+
+两种方式均在一个数据库事务中完成，任何写入失败会全部回滚。导入前请先导出当前数据；无法通过校验的文件不会部分导入。
+
+设置页记录上次发起导出的时间及其后账单、储蓄和余额的变更次数。浏览器无法确认下载文件最终保存成功，请在“文件”App 中确认备份已保存。
+
 ### Excel 导出和导入
 
 设置页点击“导出 Excel”会下载 `.xlsx` 文件。
@@ -344,7 +356,7 @@ PWA 使用 service worker 缓存资源，所以更新有时需要重新打开或
 导出的 Excel 直接展示每笔账单数据，工作表名是 `Transactions`，字段包括：
 
 ```txt
-id | type | amount | category | note | occurredAt
+id | type | amount | category | note | occurredAt | includeInBudget
 ```
 
 每一笔账单占一行。再次导入这个 Excel 时会保留原 `id`，如果本地已有相同 `id` 的账单，会覆盖更新。
@@ -358,9 +370,9 @@ id | type | amount | category | note | occurredAt
 .xlsx
 ```
 
-仅支持本应用导出的 Excel 备份文件。导入完成后会显示成功条数和跳过条数。
+仅支持本应用导出的 Excel 备份文件，包含 `Transactions`、`SavingsBuckets`、`SavingsMovements` 和 `Preferences` 工作表。空行会被忽略，错误数据会阻止整个导入，并显示对应工作表与行号。
 
-重复导入同一个 Excel 文件会产生重复账单，目前没有自动去重。
+重复导入同一个文件按 ID 更新，不会新增重复账单。文件内部有重复 ID、无效日期、错误金额或不存在的储蓄目标时，会拒绝导入。
 
 ## 清空全部数据
 

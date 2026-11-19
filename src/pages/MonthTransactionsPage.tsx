@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { CategoryChart } from '../components/StatisticsCharts'
@@ -13,6 +13,7 @@ import { ActionIcon, Box, Group, Paper, Progress, SegmentedControl, Select, Simp
 import { ArrowLeft } from 'lucide-react'
 import { EmptyState, SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
+import { usePageState } from '../context/PageStateContext'
 
 type MonthTransactionsPageProps = {
   month: string
@@ -24,8 +25,8 @@ type MonthTransactionsPageProps = {
 }
 
 export function MonthTransactionsPage({ month, transactions, budget, onBack, onChangeMonth, onOpen }: MonthTransactionsPageProps) {
-  const [activeType, setActiveType] = useState<TransactionType>('expense')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [activeType, setActiveType] = usePageState<TransactionType>(`month-type:${month}`, 'expense')
+  const [searchQuery, setSearchQuery] = usePageState(`month-search:${month}`, '')
   const selectableMonths = useMemo(() => {
     const recordedMonths = transactions
       .map((transaction) => transaction.occurredAt.slice(0, 7))
