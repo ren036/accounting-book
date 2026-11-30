@@ -6,11 +6,11 @@ import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
 import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudget } from '../domain/budget'
-import { currentMonth } from '../lib/dates'
+import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
 import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
-import { EmptyState } from '../ui/display'
+import { EmptyState, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 import { ImageCropModal } from '../components/ImageCropModal'
 import { usePageState } from '../context/PageStateContext'
@@ -27,7 +27,7 @@ type DashboardPageProps = {
   onCreate: () => void
   onOpenBudget: () => void
   onOpenSavings: () => void
-  onOpenMonth: (type: TransactionType, scope: TransactionScope) => void
+  onOpenMonth: (month: string, type: TransactionType, scope: TransactionScope) => void
   onOpenSearch: () => void
   onBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
@@ -39,6 +39,9 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
   const balanceCardRef = useRef<HTMLDivElement | null>(null)
   const [pendingBackground, setPendingBackground] = useState<{ source: string; aspectRatio: number } | null>(null)
   const month = currentMonth()
+  const previousMonth = shiftMonth(month, -1)
+  const previousMonthBalance = summarizeMonth(transactions, previousMonth).balance
+  const previousMonthBalanceText = formatPrivateMoney(previousMonthBalance, savingsAmountsHidden)
   const summary = summarizeMonth(transactions, month)
   const dailyExpense = summarizeMonth(filterTransactionsByScope(transactions, 'daily'), month).expense
   const budget = budgets.find((item) => item.month === month)
@@ -121,6 +124,18 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
             </Menu>
           </Group>
           <Text mt={4} fz="clamp(30px, 10vw, 38px)" fw={750} lh={1.15} style={{ letterSpacing: '-0.035em' }}>{formatPrivateMoney(disposableBalance, savingsAmountsHidden)}</Text>
+          <UnstyledButton
+            className="ledger-metric-link"
+            w="fit-content"
+            mt={4}
+            mb="xs"
+            aria-label={`查看上月结余 ${previousMonthBalanceText}`}
+            onClick={() => onOpenMonth(previousMonth, 'expense', 'all')}
+          >
+            <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>
+              上月结余 <Text component="span" fw={650} c={balanceCardBackground ? 'white' : savingsAmountsHidden ? 'inherit' : balanceColor(previousMonthBalance)}>{previousMonthBalanceText}</Text>
+            </Text>
+          </UnstyledButton>
           <Box component="input" ref={backgroundInputRef} display="none" type="file" accept="image/*" onChange={handleBackgroundFile} />
           {pendingBackground && <ImageCropModal
             key={pendingBackground.source}
@@ -133,13 +148,13 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
             }}
           />}
           <SimpleGrid cols={{ base: 2, xs: 4 }} mt="auto" spacing="xs" pt="sm" style={{ borderTop: `1px solid ${balanceCardBackground ? 'rgba(255,255,255,.3)' : 'var(--book-border)'}` }}>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月收入 ${formatMoney(summary.income)}`} onClick={() => onOpenMonth('income', 'all')}>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月收入 ${formatMoney(summary.income)}`} onClick={() => onOpenMonth(month, 'income', 'all')}>
               <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>收入 <Text component="span" c={balanceCardBackground ? 'white' : 'teal.7'} fw={650}>{formatMoney(summary.income)}</Text></Text>
             </UnstyledButton>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月日常消费 ${formatMoney(dailyExpense)}`} onClick={() => onOpenMonth('expense', 'daily')}>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月日常消费 ${formatMoney(dailyExpense)}`} onClick={() => onOpenMonth(month, 'expense', 'daily')}>
               <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>日常消费 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(dailyExpense)}</Text></Text>
             </UnstyledButton>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月总支出 ${formatMoney(summary.expense)}`} onClick={() => onOpenMonth('expense', 'all')}>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月总支出 ${formatMoney(summary.expense)}`} onClick={() => onOpenMonth(month, 'expense', 'all')}>
               <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>总支出 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(summary.expense)}</Text></Text>
             </UnstyledButton>
             <UnstyledButton className="ledger-metric-link" c="inherit" onClick={onOpenSavings}>

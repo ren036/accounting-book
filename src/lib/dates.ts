@@ -2,11 +2,8 @@ export function todayInputValue(date = new Date()): string {
   return formatLocalDate(date)
 }
 
-export function clampInputDateToMax(value: string, max: string): string {
-  return value > max ? max : value
-}
-
 export function combineDateWithTime(date: string, existingOccurredAt?: string, now = new Date()): string {
+  if (existingOccurredAt?.length === 10) return date
   const existingTime = existingOccurredAt?.match(/ (\d{2}:\d{2}:\d{2})$/)?.[1]
   return `${date} ${existingTime ?? formatLocalTime(now)}`
 }
@@ -32,7 +29,7 @@ export function currentMonth(date = new Date()): string {
 }
 
 export function currentYear(date = new Date()): string {
-  return String(date.getFullYear())
+  return String(date.getFullYear()).padStart(4, '0')
 }
 
 export function getMonthEndDate(month: string): string {
@@ -56,7 +53,7 @@ export function shiftMonth(month: string, offset: number): string {
 }
 
 function formatLocalDate(date: Date): string {
-  const year = date.getFullYear()
+  const year = currentYear(date)
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`

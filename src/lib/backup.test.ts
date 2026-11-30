@@ -29,6 +29,15 @@ describe('backup validation and round trips', () => {
     expect(parseExcelBackup(file)).toEqual({ ...data, skipped: 0 })
   })
 
+  it('preserves IDs, linked records and text from existing ledgers through Excel', () => {
+    const data = sample()
+    data.transactions[0] = { ...data.transactions[0], id: ' old/id ', category: ' 旧分类 ', note: ' 备注 ' }
+    data.savingsBuckets = [{ ...data.savingsBuckets[0], id: ' goal/id ', name: ' 旅行 ', kind: 'goal', targetAmount: 1000 }]
+    data.savingsMovements[0] = { ...data.savingsMovements[0], id: ' old movement ', bucketId: ' goal/id ', note: ' 准备资金 ' }
+    const file = serializeExcelBackup(data.transactions, data.savingsBuckets, data.savingsMovements, data.openingDisposableBalance)
+    expect(parseExcelBackup(file)).toEqual({ ...data, skipped: 0 })
+  })
+
   it.each([-100, 0, 'abc', '12.34', null, 0.001, 0.00000001, Number.MAX_VALUE])('rejects invalid JSON amount %s', (amount) => {
     const data = sample()
     expect(() => parseBackup(JSON.stringify({ version: 2, exportedAt: '2026-11-19', ...data, transactions: [{ ...data.transactions[0], amount }] }))).toThrow()

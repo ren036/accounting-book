@@ -1,5 +1,5 @@
 import { ExpenseCategoryChart, MonthlyTrendChart } from '../components/StatisticsCharts'
-import { getAvailableStatYears, summarizeCategoriesByPrefix, summarizeYear, summarizeYearMonths } from '../domain/summary'
+import { summarizeCategoriesByPrefix, summarizeYear, summarizeYearMonths } from '../domain/summary'
 import { filterTransactionsByScope, filterTransactionsByYear, type Transaction, type TransactionScope } from '../domain/transaction'
 import { currentMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
@@ -11,6 +11,7 @@ import { PageLayout } from '../ui/layout'
 type StatsPageProps = {
   transactions: Transaction[]
   year: string
+  availableYears: string[]
   expenseScope: TransactionScope
   onYearChange: (value: string) => void
   onExpenseScopeChange: (value: TransactionScope) => void
@@ -18,14 +19,12 @@ type StatsPageProps = {
   onOpenSearch: (category?: string) => void
 }
 
-export function StatsPage({ transactions, year, expenseScope, onYearChange, onExpenseScopeChange, onOpenMonth, onOpenSearch }: StatsPageProps) {
-  const month = currentMonth()
-  const availableYears = getAvailableStatYears(transactions, month)
+export function StatsPage({ transactions, year, availableYears, expenseScope, onYearChange, onExpenseScopeChange, onOpenMonth, onOpenSearch }: StatsPageProps) {
   const yearTransactions = filterTransactionsByYear(transactions, year)
   const scopedTransactions = filterTransactionsByScope(yearTransactions, expenseScope)
   const summary = summarizeYear(scopedTransactions, year)
   const expenseCategories = summarizeCategoriesByPrefix(scopedTransactions, year, 'expense')
-  const months = summarizeYearMonths(yearTransactions, year, month, expenseScope)
+  const months = summarizeYearMonths(yearTransactions, year, currentMonth(), expenseScope)
   const daily = expenseScope === 'daily'
   const expenseLabel = daily ? '日常消费' : '支出'
   const balanceLabel = daily ? '日常结余' : '结余'
@@ -69,7 +68,10 @@ export function StatsPage({ transactions, year, expenseScope, onYearChange, onEx
         </SimpleGrid>
 
         <Group mt="xs" justify="space-between" align="flex-end">
-          <Box><Text size="xs" fw={600} c="dimmed">账目明细</Text><Title order={2} size="h4">月度明细</Title></Box>
+          <Box>
+            <Title order={2} size="h4">月度明细</Title>
+            <Text size="xs" c="dimmed">实际结余为当月收入减全部支出</Text>
+          </Box>
           <Text size="xs" c="dimmed">{months.length} 个月</Text>
         </Group>
         <Stack gap="xs">
@@ -79,7 +81,7 @@ export function StatsPage({ transactions, year, expenseScope, onYearChange, onEx
                 <Text fw={700}>{month.label}</Text>
                 <SummaryMetric label="收入" value={formatMoney(month.income)} color="teal.7" compact />
                 <SummaryMetric label={expenseLabel} value={formatMoney(month.expense)} compact />
-                <SummaryMetric label={balanceLabel} value={formatMoney(month.balance)} color={balanceColor(month.balance)} compact />
+                <SummaryMetric label="实际结余" value={formatMoney(month.actualBalance)} color={balanceColor(month.actualBalance)} compact />
               </SimpleGrid>
             </Paper>
           ))}

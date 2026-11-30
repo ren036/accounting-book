@@ -1,4 +1,5 @@
 import { filterTransactionsByScope, type Transaction, type TransactionScope, type TransactionType } from './transaction'
+import { roundMoney } from '../lib/money'
 
 export type MonthSummary = {
   income: number
@@ -14,6 +15,7 @@ export type CategorySummary = {
 export type MonthDetailSummary = MonthSummary & {
   month: string
   label: string
+  actualBalance: number
 }
 
 export type DailyTransactionGroup = {
@@ -52,33 +54,31 @@ export function summarizeYear(transactions: Transaction[], year: string): MonthS
 }
 
 export function summarizeYearMonths(transactions: Transaction[], year: string, currentMonth?: string, scope: TransactionScope = 'all'): MonthDetailSummary[] {
-  const oldestMonth = transactions.reduce<string | undefined>((oldest, transaction) => {
-    const month = transaction.occurredAt.slice(0, 7)
-    return oldest === undefined || month < oldest ? month : oldest
-  }, undefined)
-  const lowerBoundMonth = oldestMonth?.startsWith(year) ? Number(oldestMonth.slice(5, 7)) : 1
-  const upperBoundMonth = currentMonth?.startsWith(year) ? Number(currentMonth.slice(5, 7)) : 12
-
-  if (upperBoundMonth < lowerBoundMonth) return []
-
+  const currentYear = currentMonth?.slice(0, 4)
+  const elapsedMonths = !currentYear || year < currentYear ? 12 : year === currentYear ? Number(currentMonth?.slice(5, 7)) : 0
+  const upperBoundMonth = transactions.reduce((latest, transaction) => (
+    transaction.occurredAt.startsWith(`${year}-`) ? Math.max(latest, Number(transaction.occurredAt.slice(5, 7))) : latest
+  ), elapsedMonths)
   const scopedTransactions = filterTransactionsByScope(transactions, scope)
-  return Array.from({ length: upperBoundMonth - lowerBoundMonth + 1 }, (_item, index) => upperBoundMonth - index).map((monthNumber) => {
+  return Array.from({ length: upperBoundMonth }, (_item, index) => upperBoundMonth - index).map((monthNumber) => {
     const month = `${year}-${String(monthNumber).padStart(2, '0')}`
+    const actual = summarizeMonth(transactions, month)
+    const summary = scope === 'daily' ? summarizeMonth(scopedTransactions, month) : actual
     return {
+      ...summary,
       month,
       label: `${monthNumber}月`,
-      ...summarizeMonth(scopedTransactions, month)
+      actualBalance: actual.balance
     }
   })
 }
 
 export function getAvailableStatYears(transactions: Transaction[], currentMonth: string): string[] {
-  const currentYear = Number(currentMonth.slice(0, 4))
-  const oldestYear = transactions.reduce((oldest, transaction) => {
-    return Math.min(oldest, Number(transaction.occurredAt.slice(0, 4)))
-  }, currentYear)
-
-  return Array.from({ length: currentYear - oldestYear + 1 }, (_item, index) => String(currentYear - index))
+  const currentYear = currentMonth.slice(0, 4)
+  const years = new Set([currentYear, ...transactions.map(({ occurredAt }) => occurredAt.slice(0, 4)).filter((year) => /^\d{4}$/.test(year) && year !== '0000')])
+  const oldestYear = Math.min(Number(currentYear), ...Array.from(years, Number))
+  for (let year = Number(currentYear); year >= oldestYear; year--) years.add(String(year).padStart(4, '0'))
+  return [...years].sort().reverse()
 }
 
 export function groupMonthTransactionsByDay(transactions: Transaction[], month: string): DailyTransactionGroup[] {
@@ -124,6 +124,6 @@ function summarizeByDatePrefix(transactions: Transaction[], prefix: string): Mon
 
   return {
     ...totals,
-    balance: totals.income - totals.expense
+    balance: roundMoney(totals.income - totals.expense)
   }
 }

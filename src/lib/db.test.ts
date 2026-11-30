@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { db, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, inheritPreviousBudget, listTransactions, loadBackupSnapshot, recordBackupExport, saveBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setPreference } from './db'
-import { createGeneralSavingsBucket, getBucketBalance, type SavingsBucket } from '../domain/savings'
+import { calibrateDisposableBalance, clearAllData, db, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, inheritPreviousBudget, listTransactions, loadBackupSnapshot, recordBackupExport, saveBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setPreference } from './db'
+import { createGeneralSavingsBucket, getBucketBalance, summarizeDisposable, type SavingsBucket } from '../domain/savings'
 import type { BackupData } from './backup'
 
 const transaction = { id: 't', type: 'expense' as const, amount: 20, category: '餐饮', note: '', occurredAt: '2026-11-19', includeInBudget: true }
@@ -61,9 +61,59 @@ describe('atomic backup operations', () => {
     await saveBudget({ month: '2026-11', amount: 10 })
     expect((await getBackupStatus()).changes).toBe(1)
   })
+
+  it('keeps appearance settings and accounts for a backup that finishes after a ledger reset', async () => {
+    await saveTransaction(transaction)
+    await setPreference('opening-disposable-balance', '500')
+    await setPreference('balance-card-background', 'cover')
+    await setPreference('savings-amounts-hidden', 'true')
+    const beforeReset = await loadBackupSnapshot()
+    await clearAllData()
+    expect(await listTransactions()).toEqual([])
+    expect(await getPreference('opening-disposable-balance')).toBeNull()
+    expect(await getPreference('balance-card-background')).toBe('cover')
+    expect(await getPreference('savings-amounts-hidden')).toBe('true')
+    await recordBackupExport(beforeReset.revision)
+    expect((await getBackupStatus()).changes).toBe(1)
+  })
 })
 
 describe('savings writes', () => {
+  it('uses all committed bills and savings transfers when calibrating the displayed balance', async () => {
+    const bucket = await ensureGeneralSavingsBucket()
+    await saveTransaction({ ...transaction, includeInBudget: false })
+    await saveSavingsMovement({ id: 'd', bucketId: bucket.id, type: 'deposit', amount: 7.5, occurredAt: '2026-10-01', note: '' })
+    await calibrateDisposableBalance(100)
+    const { data } = await loadBackupSnapshot()
+    expect(data.openingDisposableBalance).toBe(127.5)
+    expect(summarizeDisposable(data.transactions, data.savingsMovements, data.openingDisposableBalance).balance).toBe(100)
+  })
+
+  it('allows deposits down to the exact remaining cent and rolls back changes that bypass the goal cap', async () => {
+    const goal: SavingsBucket = { id: 'g', kind: 'goal', name: '电脑', targetAmount: 0.30, targetDate: null, createdAt: '2026-01-01', status: 'active' }
+    const deposit = { id: 'd', bucketId: goal.id, type: 'deposit' as const, amount: 0.1, occurredAt: '2026-02-01', note: '' }
+    const withdrawal = { ...deposit, id: 'w', type: 'withdrawal' as const, amount: 0.1, occurredAt: '2026-02-02' }
+    await saveSavingsBucket(goal)
+    await saveSavingsMovement(deposit)
+    await saveSavingsMovement({ ...deposit, id: 'd2', amount: 0.2 })
+    await saveSavingsMovement(withdrawal)
+    await saveSavingsMovement({ ...deposit, id: 'd3', occurredAt: '2026-02-03' })
+    await expect(saveSavingsMovement({ ...withdrawal, amount: 0.05 })).rejects.toThrow('超过专项目标金额')
+    await expect(deleteSavingsMovement(withdrawal.id)).rejects.toThrow('超过专项目标金额')
+    expect(getBucketBalance(await db.savingsMovements.toArray(), goal.id)).toBe(0.30)
+    expect((await db.savingsMovements.get(withdrawal.id))?.amount).toBe(0.1)
+  })
+
+  it('refunds a goal containing future-dated imported movements without breaking its ledger chronology', async () => {
+    const dated = '2099-02-01'
+    const goal: SavingsBucket = { id: 'future', kind: 'goal', name: '旅行', targetAmount: 1000, targetDate: null, createdAt: '2026-01-01', status: 'active' }
+    await importBackupData({ ...backup(), savingsBuckets: [goal], savingsMovements: [{ id: 'd', bucketId: goal.id, type: 'deposit', amount: 100, occurredAt: dated, note: '' }] }, 'merge')
+    await saveSavingsBucket({ ...goal, status: 'cancelled' })
+    const movements = await db.savingsMovements.toArray()
+    expect(movements.find((item) => item.type === 'withdrawal')).toMatchObject({ occurredAt: dated, amount: 100 })
+    expect(getBucketBalance(movements, goal.id)).toBe(0)
+  })
+
   it('prevents deleting or reducing a deposit already used by withdrawals', async () => {
     const bucket = await ensureGeneralSavingsBucket()
     const deposit = { id: 'd', bucketId: bucket.id, type: 'deposit' as const, amount: 1000, occurredAt: '2026-01-01', note: '' }

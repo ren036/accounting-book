@@ -47,8 +47,10 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
     }
     return options
   }, [month, transactions, budgetMonths])
+  const daily = expenseScope === 'daily'
   const scopedTransactions = filterTransactionsByScope(transactions, expenseScope)
-  const summary = summarizeMonth(scopedTransactions, month)
+  const actual = summarizeMonth(transactions, month)
+  const summary = daily ? summarizeMonth(scopedTransactions, month) : actual
   const budgetProgress = budget ? summarizeBudget(transactions, budget) : null
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const filteredTransactions = searchTransactions(
@@ -57,7 +59,6 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
   )
   const categories = summarizeCategoriesByPrefix(filteredTransactions, month, activeType)
   const groups = groupMonthTransactionsByDay(filteredTransactions, month)
-  const daily = expenseScope === 'daily'
   const typeLabel = activeType === 'income' ? '收入' : daily ? '日常消费' : '支出'
   const emptyText = searchQuery.trim()
     ? '没有找到匹配的账单'
@@ -85,10 +86,11 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
           value={expenseScope}
           onChange={(value) => onExpenseScopeChange(value as TransactionScope)}
         />
-        <Paper p="sm"><SimpleGrid cols={3}>
+        <Paper p="sm"><SimpleGrid cols={daily ? 4 : 3} spacing="xs">
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
           <SummaryMetric label={daily ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
-          <SummaryMetric label={daily ? '日常结余' : '结余'} value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />
+          {daily && <SummaryMetric label="日常结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />}
+          <SummaryMetric label="实际结余" value={formatMoney(actual.balance)} color={balanceColor(actual.balance)} />
         </SimpleGrid></Paper>
         <Paper p="sm">
           <Stack gap={6}>

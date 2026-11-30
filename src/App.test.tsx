@@ -12,7 +12,7 @@ import { getBackupStatus, importBackupData, saveTransaction } from './lib/db'
 const transactions: Transaction[] = [
   { id: 'meal', type: 'expense', amount: 25, category: '餐饮', note: '日常午餐', occurredAt: '2026-11-10', includeInBudget: true },
   { id: 'trip', type: 'expense', amount: 200, category: '旅行', note: '本月酒店', occurredAt: '2026-11-11', includeInBudget: false },
-  { id: 'old-trip', type: 'expense', amount: 300, category: '旅行', note: '上月酒店', occurredAt: '2026-10-11', includeInBudget: false },
+  { id: ' 旧账单/..%2F? ', type: 'expense', amount: 300, category: '旅行', note: '上月酒店', occurredAt: '2026-10-11', includeInBudget: false },
   { id: 'salary', type: 'income', amount: 1000, category: '工资', note: '本月薪资', occurredAt: '2026-11-12', includeInBudget: false },
 ]
 const reloadTransactions = vi.fn().mockResolvedValue(undefined)
@@ -108,7 +108,7 @@ describe('daily expense scope', () => {
   it('carries the scope between statistics and month details and keeps income available', async () => {
     await openButton('统计')
     expect(container.textContent).toContain('总收入1000.00日常消费25.00')
-    expect(container.textContent).toContain('10月收入0.00日常消费0.00')
+    expect(container.textContent).toContain('10月收入0.00日常消费0.00实际结余-300.00')
     await openButton('11月')
     expect(container.textContent).toContain('收入1000.00日常消费25.00')
     expect(container.textContent).toContain('日常消费分类')
@@ -120,7 +120,7 @@ describe('daily expense scope', () => {
     expect(container.textContent).toContain('本月薪资')
     await selectOption('支出')
     await selectOption('全部支出')
-    expect(container.textContent).toContain('收入1000.00总支出225.00结余775.00')
+    expect(container.textContent).toContain('收入1000.00总支出225.00实际结余775.00')
     expect(container.textContent).toContain('旅行')
     expect(container.textContent).toContain('本月酒店')
 
@@ -129,7 +129,49 @@ describe('daily expense scope', () => {
   })
 })
 
+describe('monthly surplus', () => {
+  it('opens last month from the homepage with its full expenses, including non-daily transactions', async () => {
+    await clickAction('查看上月结余 -300.00')
+    expect(window.location.pathname).toBe('/stats/month/2026-10')
+    expect(container.textContent).toContain('收入0.00总支出300.00实际结余-300.00')
+    expect(container.textContent).toContain('上月酒店')
+
+    await selectOption('日常消费')
+    expect(container.textContent).toContain('日常消费0.00日常结余0.00实际结余-300.00')
+    expect(container.textContent).not.toContain('上月酒店')
+  })
+
+  it('lists actual surplus for all elapsed months, including months without bills', async () => {
+    await openButton('统计')
+    expect(container.textContent).toContain('11月收入1000.00日常消费25.00实际结余775.00')
+    expect(container.textContent).toContain('9月收入0.00日常消费0.00实际结余0.00')
+    expect(container.textContent).toContain('1月收入0.00日常消费0.00实际结余0.00')
+    expect(container.textContent).not.toContain('12月收入')
+
+    await selectOption('全部支出')
+    expect(container.textContent).toContain('11月收入1000.00支出225.00实际结余775.00')
+  })
+
+  it('uses December of the previous year when opened in January', async () => {
+    vi.setSystemTime(new Date(2027, 0, 10, 12))
+    await act(async () => root.render(<MantineProvider env="test"><App /></MantineProvider>))
+    await clickAction('查看上月结余 0.00')
+    expect(window.location.pathname).toBe('/stats/month/2026-12')
+    expect(container.textContent).toContain('收入0.00总支出0.00实际结余0.00')
+  })
+})
+
 describe('linked ledger workflows', () => {
+  it('opens and edits an imported ID containing characters reserved in URLs without changing its identity', async () => {
+    await clickAction('查看上月结余 -300.00')
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    expect(container.textContent).toContain('上月酒店')
+    await clickAction('编辑')
+    await popAfterClick('保存')
+    expect(saveTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: ' 旧账单/..%2F? ' }))
+    expect(container.textContent).toContain('账单详情')
+  })
+
   it('opens each dashboard spending total with its own scope and transfers the month search', async () => {
     await clickAction('查看本月总支出 225.00')
     expect(container.textContent).toContain('本月酒店')

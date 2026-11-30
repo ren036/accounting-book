@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type { Transaction } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
-import { createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
+import { calibrateOpeningDisposableBalance, createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import { getBucketBalance } from '../domain/savings'
 import { validateBackupData, type BackupData } from './backup'
 import { requireMoney, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
@@ -168,9 +168,12 @@ export async function clearAllData(): Promise<void> {
   await db.transaction('rw', db.transactions, db.budgets, db.preferences, db.savingsBuckets, db.savingsMovements, async () => {
     await db.transactions.clear()
     await db.budgets.clear()
-    await db.preferences.clear()
     await db.savingsBuckets.clear()
     await db.savingsMovements.clear()
+    // Keep revisions monotonic if a previously opened export finishes after the reset.
+    const revision = Number(await getPreference('data-revision') ?? 0) + 1
+    await db.preferences.bulkDelete(['opening-disposable-balance', 'last-export-at', 'last-export-revision'])
+    await db.preferences.put({ key: 'data-revision', value: String(revision) })
   })
 }
 
@@ -196,10 +199,12 @@ export async function saveSavingsBucket(value: SavingsBucket): Promise<void> {
     if (previous && previous.status !== 'active' && previous.status !== bucket.status) throw new Error('已结束的专项不能修改状态')
     if (!previous && bucket.status !== 'active') throw new Error('新建专项必须为存钱中')
     if (previous?.status === 'active' && bucket.status === 'cancelled') {
-      const balance = getBucketBalance(await db.savingsMovements.where('bucketId').equals(bucket.id).toArray(), bucket.id)
+      const movements = await db.savingsMovements.where('bucketId').equals(bucket.id).toArray()
+      const balance = getBucketBalance(movements, bucket.id)
+      const refundDate = movements.reduce((latest, movement) => movement.occurredAt > latest ? movement.occurredAt : latest, formatLocalDateTime())
       if (balance > 0) await db.savingsMovements.put({
         id: crypto.randomUUID(), bucketId: bucket.id, type: 'withdrawal', amount: balance,
-        occurredAt: formatLocalDateTime(), note: '取消专项自动退回',
+        occurredAt: refundDate, note: '取消专项自动退回',
       })
     }
     await db.savingsBuckets.put(bucket)
@@ -218,10 +223,7 @@ export async function saveSavingsMovement(value: SavingsMovement): Promise<void>
     if (!bucket || bucket.status !== 'active') throw new Error('已结束或不存在的专项不能存取')
     const previous = await db.savingsMovements.get(movement.id)
     if (previous && previous.bucketId !== movement.bucketId) throw new Error('不能修改流水所属储蓄')
-    await db.savingsMovements.put(movement)
-    const movements = await db.savingsMovements.toArray()
-    validateSavingsLedger(await db.savingsBuckets.toArray(), movements)
-    if (movement.type === 'deposit' && bucket.targetAmount && getBucketBalance(movements, bucket.id) > bucket.targetAmount) throw new Error('存入后将超过目标金额')
+    await changeSavingsMovements(bucket, async () => { await db.savingsMovements.put(movement) })
   })
 }
 
@@ -231,8 +233,28 @@ export async function deleteSavingsMovement(id: string): Promise<void> {
     if (!movement) return
     const bucket = await db.savingsBuckets.get(movement.bucketId)
     if (!bucket || bucket.status !== 'active') throw new Error('已结束的专项不能删除流水')
-    await db.savingsMovements.delete(id)
-    validateSavingsLedger(await db.savingsBuckets.toArray(), await db.savingsMovements.toArray())
+    await changeSavingsMovements(bucket, () => db.savingsMovements.delete(id))
+  })
+}
+
+async function changeSavingsMovements(bucket: SavingsBucket, change: () => Promise<void>) {
+  const records = db.savingsMovements.where('bucketId').equals(bucket.id)
+  const previousBalance = bucket.targetAmount ? getBucketBalance(await records.toArray(), bucket.id) : 0
+  await change()
+  const updated = await records.toArray()
+  validateSavingsLedger([bucket], updated)
+  const updatedBalance = getBucketBalance(updated, bucket.id)
+  if (bucket.targetAmount && updatedBalance > bucket.targetAmount && updatedBalance > previousBalance) {
+    throw new Error('变更后将超过专项目标金额')
+  }
+}
+
+export async function calibrateDisposableBalance(value: number): Promise<void> {
+  const desired = requireMoney(value, '当前实际金额', false)
+  await mutateData(async () => {
+    const [transactions, movements] = await Promise.all([db.transactions.toArray(), db.savingsMovements.toArray()])
+    const opening = requireMoney(calibrateOpeningDisposableBalance(transactions, movements, desired), '初始余额', false)
+    await db.preferences.put({ key: 'opening-disposable-balance', value: String(opening) })
   })
 }
 

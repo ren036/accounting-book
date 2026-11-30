@@ -82,38 +82,38 @@ export function parseExcelBackup(buffer: ArrayBuffer): ExcelImportResult | null 
 
 function parseExportedRow(row: unknown[]): Transaction | null {
   if (isEmptyRow(row)) return null
-  const id = String(row[0] ?? '').trim()
+  const id = String(row[0] ?? '')
   const type = parseType(row[1])
   const amount = parseAmount(row[2])
-  const category = String(row[3] ?? '').trim()
-  const note = String(row[4] ?? '').trim()
+  const category = String(row[3] ?? '')
+  const note = String(row[4] ?? '')
   const occurredAt = String(row[5] ?? '').trim()
   if (row[6] !== undefined && row[6] !== '' && row[6] !== true && row[6] !== false && !['true', 'false'].includes(String(row[6]).toLowerCase())) return null
-  if (!id || !type || amount === null || !category || !isSupportedOccurredAt(occurredAt)) return null
+  if (!id.trim() || !type || amount === null || !category.trim() || !isSupportedOccurredAt(occurredAt)) return null
   return { id, type, amount, category, note, occurredAt, includeInBudget: row[6] !== false && String(row[6]).toLowerCase() !== 'false' }
 }
 
 function parseBucketRow(row: unknown[]): SavingsBucket | null {
-  const id = String(row[0] ?? '').trim()
+  const id = String(row[0] ?? '')
   const kind = String(row[1] ?? '')
-  const name = String(row[2] ?? '').trim()
+  const name = String(row[2] ?? '')
   const targetAmountText = String(row[3] ?? '').trim()
   const targetAmount = targetAmountText ? Number(targetAmountText) : null
   const createdAt = String(row[5] ?? '').trim()
   const status = String(row[6] ?? '')
-  if (!id || !name || !isSupportedOccurredAt(createdAt) || !isSavingsBucketStatus(status) || (kind !== 'general' && kind !== 'goal')) return null
+  if (!id.trim() || !name.trim() || !isSupportedOccurredAt(createdAt) || !isSavingsBucketStatus(status) || (kind !== 'general' && kind !== 'goal')) return null
   if (targetAmount !== null && (!Number.isFinite(targetAmount) || targetAmount <= 0)) return null
   return { id, kind, name, targetAmount, targetDate: String(row[4] ?? '').trim() || null, createdAt, status }
 }
 
 function parseMovementRow(row: unknown[]): SavingsMovement | null {
-  const id = String(row[0] ?? '').trim()
-  const bucketId = String(row[1] ?? '').trim()
+  const id = String(row[0] ?? '')
+  const bucketId = String(row[1] ?? '')
   const type = String(row[2] ?? '')
   const amount = parseAmount(row[3])
   const occurredAt = String(row[4] ?? '').trim()
-  if (!id || !bucketId || (type !== 'deposit' && type !== 'withdrawal') || amount === null || !isSupportedOccurredAt(occurredAt)) return null
-  return { id, bucketId, type, amount, occurredAt, note: String(row[5] ?? '').trim() }
+  if (!id.trim() || !bucketId.trim() || (type !== 'deposit' && type !== 'withdrawal') || amount === null || !isSupportedOccurredAt(occurredAt)) return null
+  return { id, bucketId, type, amount, occurredAt, note: String(row[5] ?? '') }
 }
 
 function readRows(workbook: XLSX.WorkBook, sheetName: string): unknown[][] | null {

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Transaction } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
-import { deleteTransaction, ensureGeneralSavingsBucket, getPreference, listBudgets, listSavingsBuckets, listSavingsMovements, listTransactions, setPreference } from '../lib/db'
+import { calibrateDisposableBalance, deleteTransaction, ensureGeneralSavingsBucket, getPreference, listBudgets, listSavingsBuckets, listSavingsMovements, listTransactions, setPreference } from '../lib/db'
 import type { SavingsBucket, SavingsMovement } from '../domain/savings'
 
 type AppDataContextValue = {
@@ -20,7 +20,7 @@ type AppDataContextValue = {
   reloadBudgets: () => Promise<void>
   reloadSavings: () => Promise<void>
   reloadAllData: () => Promise<void>
-  handleOpeningBalanceChange: (value: number) => Promise<void>
+  calibrateBalance: (value: number) => Promise<void>
   handleBalanceCardBackgroundChange: (value: string | null) => Promise<void>
   removeTransaction: (id: string) => Promise<void>
 }
@@ -81,9 +81,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setSavingsAmountsHidden(next)
   }
 
-  async function handleOpeningBalanceChange(value: number) {
-    await setPreference('opening-disposable-balance', String(value))
-    setOpeningDisposableBalance(value)
+  async function calibrateBalance(value: number) {
+    await calibrateDisposableBalance(value)
+    await reloadAllData()
   }
 
   async function handleBalanceCardBackgroundChange(value: string | null) {
@@ -100,7 +100,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     void retryStartup()
   }, [retryStartup])
 
-  return <AppDataContext.Provider value={{ transactions, budgets, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden, balanceCardBackground, initialLoading, startupError, retryStartup, toggleSavingsAmountsHidden, reloadTransactions, reloadBudgets, reloadSavings, reloadAllData, handleOpeningBalanceChange, handleBalanceCardBackgroundChange, removeTransaction }}>{children}</AppDataContext.Provider>
+  return <AppDataContext.Provider value={{ transactions, budgets, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden, balanceCardBackground, initialLoading, startupError, retryStartup, toggleSavingsAmountsHidden, reloadTransactions, reloadBudgets, reloadSavings, reloadAllData, calibrateBalance, handleBalanceCardBackgroundChange, removeTransaction }}>{children}</AppDataContext.Provider>
 }
 
 export function useAppData() {

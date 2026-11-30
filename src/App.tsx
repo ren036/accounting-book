@@ -10,6 +10,7 @@ import { FundsPage, type FundsTab } from './pages/FundsPage'
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt'
 import { currentMonth, currentYear, getMonthEndDate, isSupportedOccurredAt, todayInputValue } from './lib/dates'
 import { getTotalSavings, summarizeDisposable } from './domain/savings'
+import { getAvailableStatYears } from './domain/summary'
 import type { TransactionScope, TransactionType } from './domain/transaction'
 import { useKeyboardViewportFrame } from './hooks/useKeyboardViewportFrame'
 import { AppDataProvider, useAppData } from './context/AppDataContext'
@@ -92,11 +93,11 @@ function DashboardRoute() {
     totalSavings={getTotalSavings(data.savingsMovements, data.savingsBuckets)}
     savingsAmountsHidden={data.savingsAmountsHidden}
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
-    onOpen={(id) => open(`/transactions/${id}`)}
+    onOpen={(id) => open(transactionPath(id))}
     onCreate={() => open('/entry')}
     onOpenBudget={() => open(`/funds?tab=budget&month=${month}`)}
     onOpenSavings={() => open('/funds?tab=savings')}
-    onOpenMonth={(type, scope) => open(`/stats/month/${month}?type=${type}&scope=${scope}`)}
+    onOpenMonth={(selectedMonth, type, scope) => open(`/stats/month/${selectedMonth}?type=${type}&scope=${scope}`)}
     onOpenSearch={() => open('/stats/search')}
     onBalanceCardBackgroundChange={data.handleBalanceCardBackgroundChange}
   />
@@ -158,7 +159,7 @@ function FundsRoute() {
     onBudgetMonthChange={(value) => updateParams('month', value)}
     onBudgetsChanged={data.reloadBudgets}
     onSavingsChanged={data.reloadSavings}
-    onOpeningBalanceChange={data.handleOpeningBalanceChange}
+    onCalibrateBalance={data.calibrateBalance}
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
     onOpenMonth={(month) => open(`/stats/month/${month}?type=expense&scope=daily`)}
   />
@@ -170,13 +171,16 @@ type StatsScopeProps = {
 }
 
 function StatsRoute(scope: StatsScopeProps) {
-  const [year, setYear] = usePageState('stats-year', currentYear())
+  const [selectedYear, setYear] = usePageState('stats-year', currentYear())
   const data = useAppData()
   const { open } = useLedgerNavigation()
+  const availableYears = getAvailableStatYears(data.transactions, currentMonth())
+  const year = availableYears.includes(selectedYear) ? selectedYear : currentYear()
   return <StatsPage
     {...scope}
     transactions={data.transactions}
     year={year}
+    availableYears={availableYears}
     onYearChange={setYear}
     onOpenMonth={(month) => open(`/stats/month/${month}`)}
     onOpenSearch={(category) => open('/stats/search', {
@@ -206,7 +210,7 @@ function TransactionSearchRouteContent() {
     scrollId={searchId}
     onQueryChange={setQuery}
     onFiltersChange={setFilters}
-    onOpen={(id) => open(`/transactions/${id}`)}
+    onOpen={(id) => open(transactionPath(id))}
     onBack={() => back('/stats')}
   />
 }
@@ -248,7 +252,7 @@ function MonthRouteContent({ month, expenseScope, onExpenseScopeChange }: StatsS
     onExpenseScopeChange={(value) => scopeParam ? updateParam('scope', value) : onExpenseScopeChange(value)}
     onBack={() => back('/stats')}
     onChangeMonth={(nextMonth) => navigate(`/stats/month/${nextMonth}${location.search}`, { replace: true, state: location.state })}
-    onOpen={(id) => open(`/transactions/${id}`)}
+    onOpen={(id) => open(transactionPath(id))}
     onOpenBudget={() => open(`/funds?tab=budget&month=${month}`)}
     onCreate={month <= currentMonth() ? () => open(`/entry?type=${type}&date=${monthEnd < today ? monthEnd : today}`) : undefined}
     onOpenSearch={(category) => open('/stats/search', {
@@ -259,7 +263,7 @@ function MonthRouteContent({ month, expenseScope, onExpenseScopeChange }: StatsS
 }
 
 function TransactionDetailRoute() {
-  const { id = '' } = useParams()
+  const id = useTransactionId()
   const data = useAppData()
   const { open, back } = useLedgerNavigation()
   const transaction = data.transactions.find((item) => item.id === id)
@@ -271,16 +275,16 @@ function TransactionDetailRoute() {
       await data.removeTransaction(transactionId)
       back('/')
     }}
-    onEdit={() => open(`/transactions/${id}/edit`)}
+    onEdit={() => open(transactionPath(id, true))}
   />
 }
 
 function EditTransactionRoute({ viewportHeight }: { viewportHeight: number }) {
-  const { id = '' } = useParams()
+  const id = useTransactionId()
   const data = useAppData()
   const { back } = useLedgerNavigation()
   const transaction = data.transactions.find((item) => item.id === id)
-  const returnToDetail = () => back(`/transactions/${id}`)
+  const returnToDetail = () => back(transactionPath(id))
   if (!transaction) return <NotFoundPage onBack={() => back('/')} />
   return <EditTransactionPage
     key={id}
@@ -292,6 +296,18 @@ function EditTransactionRoute({ viewportHeight }: { viewportHeight: number }) {
       returnToDetail()
     }}
   />
+}
+
+function transactionPath(id: string, edit = false) {
+  const simpleId = /^[\w-]+$/.test(id)
+  const path = `/transactions/${simpleId ? id : 'record'}${edit ? '/edit' : ''}`
+  return simpleId ? path : `${path}?${new URLSearchParams({ id })}`
+}
+
+function useTransactionId() {
+  const { id = '' } = useParams()
+  const [params] = useSearchParams()
+  return id === 'record' ? params.get('id') ?? id : id
 }
 
 function SettingsRoute() {

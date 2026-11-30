@@ -111,6 +111,7 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
 
     try {
       const importResult = await parseImportFile(selectedImportFile)
+      setImportMode('merge')
       setPreview(importResult.data)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导入失败。')
@@ -131,7 +132,7 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
 
   async function handleClearAll() {
     const confirmed = await confirmAction({
-      message: '确定清空全部账单、预算和储蓄数据吗？此操作不可恢复。',
+      message: '确定清空全部账单、预算、储蓄和初始余额吗？此操作不可恢复。',
       confirmLabel: '清空',
       cancelLabel: '取消',
       destructive: true,

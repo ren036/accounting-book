@@ -60,4 +60,15 @@ describe('transaction submission', () => {
     expect(container.querySelector('output')!.textContent).toBe('0')
     expect(container.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain('餐饮')
   })
+
+  it.each(['2099-03-07 14:22:00', '2025-03-07'])('keeps an imported category, expense scope and date %s when switching types and saving', async (occurredAt) => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const transaction = { id: 'imported', type: 'expense' as const, amount: 10, category: '旧版分类', note: '', occurredAt, includeInBudget: false }
+    await act(async () => root.render(<MantineProvider><TransactionEditorPage title="编辑账单" formId="test-form" viewportHeight={800} initialTransaction={transaction} onCancel={() => {}} onSubmit={onSubmit} /></MantineProvider>))
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="income"]')!.click())
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="expense"]')!.click())
+    expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('旧版分类')
+    await act(async () => submit())
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ category: '旧版分类', occurredAt: transaction.occurredAt, includeInBudget: false }), false)
+  })
 })

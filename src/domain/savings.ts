@@ -166,11 +166,11 @@ export function summarizeRecentSavingsMonths(movements: SavingsMovement[], throu
 
 export function getSuggestedMonthlyDeposit(bucket: SavingsBucket, balance: number, today = new Date()): number | null {
   if (bucket.kind !== 'goal' || bucket.status !== 'active' || !bucket.targetAmount || !bucket.targetDate) return null
-  const remaining = Math.max(bucket.targetAmount - balance, 0)
-  if (remaining === 0) return 0
+  const remainingCents = Math.max(Math.round(bucket.targetAmount * 100) - Math.round(balance * 100), 0)
+  if (remainingCents === 0) return 0
 
   const [targetYear, targetMonth] = bucket.targetDate.split('-').map(Number)
   if (!targetYear || !targetMonth) return null
   const monthsRemaining = Math.max((targetYear - today.getFullYear()) * 12 + targetMonth - today.getMonth(), 1)
-  return Math.ceil(remaining / monthsRemaining * 100) / 100
+  return Math.ceil(remainingCents / monthsRemaining) / 100
 }

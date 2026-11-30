@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { expenseCategories, incomeCategories } from '../domain/categories'
 import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
-import { clampInputDateToMax, combineDateWithTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
+import { combineDateWithTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { parseAmountExpression, roundMoney } from '../lib/money'
 import { AmountInput, AmountKeyboard } from './AmountInput'
 import { CategoryPicker } from './CategoryPicker'
@@ -23,10 +23,18 @@ type TransactionFormProps = {
 export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, initialType = 'expense', initialDate, onSubmit, recentTransactions = [], onSubmittingChange }: TransactionFormProps) {
   const [type, setType] = useState<TransactionType>(initialTransaction?.type ?? initialType)
   const [amount, setAmount] = useState(initialTransaction ? String(initialTransaction.amount) : '')
-  const [category, setCategory] = useState(() => initialTransaction?.category ?? recentTransactions.find((item) => item.type === initialType)?.category ?? (initialType === 'income' ? incomeCategories[0] : expenseCategories[0]))
+  const [selectedCategories, setSelectedCategories] = useState<Record<TransactionType, string>>(() => {
+    const defaults = {
+      expense: recentTransactions.find((item) => item.type === 'expense')?.category ?? expenseCategories[0],
+      income: recentTransactions.find((item) => item.type === 'income')?.category ?? incomeCategories[0],
+    }
+    if (initialTransaction) defaults[initialTransaction.type] = initialTransaction.category
+    return defaults
+  })
+  const category = selectedCategories[type]
   const [note, setNote] = useState(initialTransaction?.note ?? '')
   const [occurredAt, setOccurredAt] = useState(initialTransaction?.occurredAt.slice(0, 10) ?? initialDate ?? todayInputValue())
-  const [includeInBudget, setIncludeInBudget] = useState(initialTransaction ? initialTransaction.includeInBudget !== false : true)
+  const [includeInBudget, setIncludeInBudget] = useState(initialTransaction?.type !== 'expense' || initialTransaction.includeInBudget !== false)
   const [showAmountKeyboard, setShowAmountKeyboard] = useState(true)
   const [continueEntry, setContinueEntry] = useState(false)
   const { busy, run } = useAsyncAction()
@@ -42,8 +50,11 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const focusedFieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
 
-  const categories = type === 'income' ? incomeCategories : expenseCategories
-  const maxDate = todayInputValue()
+  const defaultCategories = type === 'income' ? incomeCategories : expenseCategories
+  const categories = defaultCategories.includes(category) ? defaultCategories : [category, ...defaultCategories]
+  const today = todayInputValue()
+  const originalDate = initialTransaction?.occurredAt.slice(0, 10) ?? ''
+  const maxDate = originalDate > today ? originalDate : today
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -55,14 +66,13 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
       return
     }
 
-    const selectedDate = clampInputDateToMax(occurredAt, maxDate)
-    if (!isSupportedOccurredAt(selectedDate)) return showMessage('请选择有效日期')
+    if (!isSupportedOccurredAt(occurredAt) || occurredAt > maxDate) return showMessage('请选择有效日期')
     const fields = {
       type,
       amount: roundMoney(numericAmount),
       category,
       note: note.trim(),
-      occurredAt: combineDateWithTime(selectedDate, initialTransaction?.occurredAt),
+      occurredAt: combineDateWithTime(occurredAt, initialTransaction?.occurredAt),
       includeInBudget: type === 'expense' && includeInBudget
     }
 
@@ -72,12 +82,6 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
       setNote('')
       setShowAmountKeyboard(true)
     }
-  }
-
-  function handleTypeChange(nextType: TransactionType) {
-    setType(nextType)
-    setCategory(recentTransactions.find((item) => item.type === nextType)?.category ?? (nextType === 'income' ? incomeCategories[0] : expenseCategories[0]))
-    if (nextType === 'expense') setIncludeInBudget(true)
   }
 
   function showKeyboard() {
@@ -124,13 +128,13 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
         mb="xs"
         value={type}
         data={[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }]}
-        onChange={(value) => handleTypeChange(value as TransactionType)}
+        onChange={(value) => setType(value as TransactionType)}
       />
 
       <Stack ref={scrollContainerRef} flex={1} mih={0} gap="xs" px="md" pb="md" style={{ overflowX: 'hidden', overflowY: 'auto', overscrollBehavior: 'contain' }}>
         <AmountInput value={amount} onActivateKeyboard={showKeyboard} />
 
-        <CategoryPicker disabled={busy} categories={categories} value={category} onChange={setCategory} />
+        <CategoryPicker disabled={busy} categories={categories} value={category} onChange={(value) => setSelectedCategories({ ...selectedCategories, [type]: value })} />
 
         <Paper p="md" style={{ scrollMarginBottom: 16 }}>
           <Stack gap="md">
@@ -142,7 +146,7 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
               max={maxDate}
               onFocus={handleNativeFieldFocus}
               onBlur={handleNativeFieldBlur}
-              onChange={(event) => setOccurredAt(clampInputDateToMax(event.target.value, maxDate))}
+              onChange={(event) => setOccurredAt(event.target.value)}
             />
             {type === 'expense' && (
               <>

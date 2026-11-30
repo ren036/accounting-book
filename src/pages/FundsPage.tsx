@@ -25,7 +25,7 @@ type FundsPageProps = {
   onToggleAmountsHidden: () => Promise<void>;
   onBudgetsChanged: () => Promise<void>;
   onSavingsChanged: () => Promise<void>;
-  onOpeningBalanceChange: (value: number) => Promise<void>;
+  onCalibrateBalance: (value: number) => Promise<void>;
   onOpenMonth: (month: string) => void;
 };
 
@@ -70,7 +70,7 @@ export function FundsPage(props: FundsPageProps) {
             openingDisposableBalance={props.openingDisposableBalance}
             amountsHidden={props.amountsHidden}
             onChanged={props.onSavingsChanged}
-            onOpeningBalanceChange={props.onOpeningBalanceChange}
+            onCalibrateBalance={props.onCalibrateBalance}
           />
         )}
     </PageLayout>

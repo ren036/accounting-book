@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react'
 import { ActionIcon, Badge, Box, Button, Drawer, Group, Paper, Progress, SegmentedControl, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core'
 import { CheckCircle2, Landmark, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import {
-  calibrateOpeningDisposableBalance,
   getBucketBalance,
   getGoalProgress,
   getSuggestedMonthlyDeposit,
@@ -15,7 +14,7 @@ import {
   type SavingsMovementType
 } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
-import { combineDateWithTime, currentMonth, formatLocalDateTime, todayInputValue } from '../lib/dates'
+import { combineDateWithTime, currentMonth, formatLocalDateTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import { deleteSavingsMovement, saveSavingsBucket, saveSavingsMovement } from '../lib/db'
 import { formatMoney, formatPrivateMoney, roundMoney } from '../lib/money'
@@ -30,7 +29,7 @@ type SavingsPageProps = {
   openingDisposableBalance: number
   amountsHidden: boolean
   onChanged: () => Promise<void>
-  onOpeningBalanceChange: (value: number) => Promise<void>
+  onCalibrateBalance: (value: number) => Promise<void>
 }
 
 type MovementEditor = {
@@ -40,7 +39,7 @@ type MovementEditor = {
   type: SavingsMovementType
 }
 
-export function SavingsPage({ transactions, buckets, movements, openingDisposableBalance, amountsHidden, onChanged, onOpeningBalanceChange }: SavingsPageProps) {
+export function SavingsPage({ transactions, buckets, movements, openingDisposableBalance, amountsHidden, onChanged, onCalibrateBalance }: SavingsPageProps) {
   const [goalEditorOpen, setGoalEditorOpen] = useState(false)
   const [editingGoal, setEditingGoal] = useState<SavingsBucket | null>(null)
   const goalDraftId = useRef('')
@@ -54,6 +53,9 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
   const [movementAmount, setMovementAmount] = useState('')
   const [movementDate, setMovementDate] = useState(todayInputValue())
   const [movementNote, setMovementNote] = useState('')
+  const today = todayInputValue()
+  const originalMovementDate = movementEditor?.movement?.occurredAt.slice(0, 10) ?? ''
+  const maxMovementDate = originalMovementDate > today ? originalMovementDate : today
   const { busy, run } = useAsyncAction()
   const [visibleMovementCount, setVisibleMovementCount] = usePageState('savings-list-count', 100)
 
@@ -105,7 +107,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
     const balance = editingGoal ? getBucketBalance(movements, editingGoal.id) : 0
     if (editingGoal?.status === 'active' && status === 'used') {
       const confirmed = await confirmAction({
-        message: `标记为已使用后，${formatMoney(balance)} 将从储蓄总额移除，不生成账单，也不会退回可支配。确定继续吗？`,
+        message: `标记为已使用后，${formatPrivateMoney(balance, amountsHidden)} 将从储蓄总额移除，不生成账单，也不会退回可支配。确定继续吗？`,
         confirmLabel: '确认使用',
         cancelLabel: '取消',
       })
@@ -114,7 +116,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
     if (editingGoal?.status === 'active' && status === 'cancelled') {
       const confirmed = await confirmAction({
         message: balance > 0
-          ? `取消后，剩余 ${formatMoney(balance)} 将自动退回当前可支配。确定继续吗？`
+          ? `取消后，剩余 ${formatPrivateMoney(balance, amountsHidden)} 将自动退回当前可支配。确定继续吗？`
           : '确定取消这个专项资金吗？',
         confirmLabel: '确认取消',
         cancelLabel: '返回',
@@ -147,8 +149,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
     event.preventDefault()
     const value = Number(openingAmount)
     if (!openingAmount.trim() || !Number.isFinite(value)) return showMessage('请输入正确的当前金额')
-    const calibratedOpeningBalance = calibrateOpeningDisposableBalance(transactions, movements, roundMoney(value))
-    await onOpeningBalanceChange(calibratedOpeningBalance)
+    await onCalibrateBalance(roundMoney(value))
     setOpeningEditorOpen(false)
     showMessage('当前可支配金额已校准')
   }
@@ -159,17 +160,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
     const amount = positiveAmount(Number(movementAmount))
     if (amount === null) return showMessage('请输入大于 0 的金额')
 
-    const existingBalance = getBucketBalance(
-      movementEditor.movement ? movements.filter(({ id }) => id !== movementEditor.movement?.id) : movements,
-      movementEditor.bucket.id
-    )
-    if (movementEditor.type === 'withdrawal' && amount > existingBalance) {
-      return showMessage(`最多可取出 ${formatMoney(existingBalance)}`)
-    }
-    if (movementEditor.type === 'deposit' && movementEditor.bucket.targetAmount) {
-      const remaining = Math.max(movementEditor.bucket.targetAmount - existingBalance, 0)
-      if (amount > remaining) return showMessage(`距离目标还需 ${formatMoney(remaining)}`)
-    }
+    if (!isSupportedOccurredAt(movementDate) || movementDate > maxMovementDate) return showMessage('请选择有效日期')
 
     await saveSavingsMovement({
       id: movementEditor.draftId,
@@ -300,7 +291,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
               onChange={(value) => setMovementEditor({ ...movementEditor, type: value as SavingsMovementType })}
             />
             <TextInput label="金额" autoFocus type="number" inputMode="decimal" min="0.01" step="0.01" value={movementAmount} onChange={(event) => setMovementAmount(event.target.value)} />
-            <TextInput label="日期" type="date" max={todayInputValue()} value={movementDate} onChange={(event) => setMovementDate(event.target.value)} />
+            <TextInput label="日期" type="date" max={maxMovementDate} value={movementDate} onChange={(event) => setMovementDate(event.target.value)} />
             <TextInput label="备注（选填）" value={movementNote} maxLength={100} onChange={(event) => setMovementNote(event.target.value)} />
             <Button type="submit" loading={busy}>保存</Button>
           </Stack>
@@ -364,6 +355,6 @@ function SavingsTrend({ movements, amountsHidden }: { movements: ReturnType<type
 }
 
 function positiveAmount(value: number): number | null {
-  if (!Number.isFinite(value) || value <= 0) return null
-  return roundMoney(value)
+  const cents = Math.round(value * 100)
+  return Number.isSafeInteger(cents) && cents > 0 ? cents / 100 : null
 }
