@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Box, Button, Group, NumberInput, Paper, Progress, Stack, Text, TextInput } from '@mantine/core'
+import { Box, Button, Divider, Group, NumberInput, Paper, Progress, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
+import { Copy } from 'lucide-react'
 import type { MonthlyBudget } from '../domain/budget'
-import { summarizeBudget } from '../domain/budget'
+import { getBudgetPace, summarizeBudget } from '../domain/budget'
 import type { Transaction } from '../domain/transaction'
-import { currentMonth } from '../lib/dates'
-import { deleteBudget, saveBudget } from '../lib/db'
+import { currentMonth, isSupportedOccurredAt, shiftMonth } from '../lib/dates'
+import { deleteBudget, inheritPreviousBudget, saveBudget } from '../lib/db'
 import { formatMoney, roundMoney } from '../lib/money'
 import { confirmAction, showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
@@ -12,27 +13,38 @@ import { useAsyncAction } from '../hooks/useAsyncAction'
 type BudgetPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
+  month: string
+  onMonthChange: (month: string) => void
   onChanged: () => Promise<void>
   onOpenMonth: (month: string) => void
 }
 
-export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: BudgetPageProps) {
+export function BudgetPage({ transactions, budgets, month, onMonthChange, onChanged, onOpenMonth }: BudgetPageProps) {
   const { busy, run } = useAsyncAction()
-  const [month, setMonth] = useState(currentMonth())
   const activeBudget = useMemo(() => budgets.find((budget) => budget.month === month), [budgets, month])
   const [amount, setAmount] = useState('')
 
   useEffect(() => {
     setAmount(activeBudget ? String(activeBudget.amount) : '')
-  }, [activeBudget])
+  }, [activeBudget, month])
 
   const progress = activeBudget ? summarizeBudget(transactions, activeBudget) : null
+  const previousMonth = shiftMonth(month, -1)
+  const previousBudget = budgets.find((budget) => budget.month === previousMonth)
+  const spent = progress?.spent ?? summarizeBudget(transactions, { month, amount: 0 }).spent
+  const pace = progress ? getBudgetPace(month, progress.remaining) : null
   const barPercentage = progress ? Math.min(Math.max(progress.percentage, 0), 100) : 0
+
+  async function handleInherit() {
+    await inheritPreviousBudget(month)
+    await onChanged()
+    showMessage('已沿用上月预算')
+  }
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault()
     const numericAmount = Number(amount)
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    if (!Number.isFinite(numericAmount) || roundMoney(numericAmount) <= 0) {
       showMessage('请输入大于 0 的预算金额')
       return
     }
@@ -62,15 +74,19 @@ export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: Bu
         <TextInput
           label="选择月份"
           type="month"
+          disabled={busy}
           value={month}
-          onChange={(event) => setMonth(event.target.value || currentMonth())}
+          onChange={(event) => {
+            const next = event.target.value || currentMonth()
+            if (isSupportedOccurredAt(`${next}-01`)) onMonthChange(next)
+          }}
         />
 
-        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => onOpenMonth(month)} aria-label={`查看${month}月详细账单`}>
+        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => onOpenMonth(month)} aria-label={`查看 ${month.replace('-', '年')}月日常支出`}>
           <Stack gap="md">
             <Group justify="space-between" align="flex-end">
               <Box>
-                <Text size="sm" c="dimmed">{activeBudget ? '本月预算' : '尚未设置预算'}</Text>
+                <Text size="sm" c="dimmed">{activeBudget ? '预算金额' : '尚未设置预算'}</Text>
                 <Text mt={4} fz={30} fw={700}>{activeBudget ? formatMoney(activeBudget.amount) : '—'}</Text>
               </Box>
               {progress && <Text fw={600} c={progress.remaining < 0 ? 'red.6' : 'teal.7'}>{progress.percentage.toFixed(0)}%</Text>}
@@ -79,18 +95,32 @@ export function BudgetPage({ transactions, budgets, onChanged, onOpenMonth }: Bu
             <Progress value={barPercentage} color={progress && progress.percentage > 100 ? 'red' : 'teal'} size="md" aria-label="预算使用进度" />
 
             <Group grow align="flex-start">
-              <Box><Text size="sm" c="dimmed">日常消费</Text><Text mt={4} fz="lg" fw={700}>{formatMoney(progress?.spent ?? 0)}</Text></Box>
-              <Box><Text size="sm" c="dimmed">{progress && progress.remaining < 0 ? '已超出' : '剩余'}</Text><Text mt={4} fz="lg" fw={700} c={progress && progress.remaining < 0 ? 'red.6' : undefined}>{formatMoney(Math.abs(progress?.remaining ?? 0))}</Text></Box>
+              <Box><Text size="sm" c="dimmed">日常消费</Text><Text mt={4} fz="lg" fw={700}>{formatMoney(spent)}</Text></Box>
+              <Box><Text size="sm" c="dimmed">{progress && progress.remaining < 0 ? '已超出' : '剩余'}</Text><Text mt={4} fz="lg" fw={700} c={progress && progress.remaining < 0 ? 'red.6' : undefined}>{progress ? formatMoney(Math.abs(progress.remaining)) : '—'}</Text></Box>
             </Group>
-            <Text ta="right" size="xs" fw={700} c="var(--book-ink)">查看本月详细账单 →</Text>
+            {pace && <>
+              <Divider />
+              <SimpleGrid cols={2} spacing="xs">
+                <Box><Text size="sm" c="dimmed">{pace.period === 'future' ? '月份天数' : '剩余天数'}</Text><Text mt={4} fz="lg" fw={700}>{pace.remainingDays} 天</Text></Box>
+                <Box><Text size="sm" c="dimmed">每日可用</Text><Text mt={4} fz="lg" fw={700}>{pace.dailyAllowance === null ? '—' : formatMoney(pace.dailyAllowance)}</Text></Box>
+              </SimpleGrid>
+              <Text size="xs" c="dimmed">{pace.period === 'past' ? '该月份已结束' : progress && progress.remaining < 0 ? '预算已超出，每日可用额度为 0' : pace.period === 'future' ? '按整月天数平均分配剩余预算' : '按剩余预算平均分配，剩余天数包含今天'}</Text>
+            </>}
+            <Text ta="right" size="xs" fw={700} c="var(--book-ink)">查看本月日常支出 →</Text>
           </Stack>
         </Paper>
 
         <Paper component="form" p="lg" onSubmit={(event) => { event.preventDefault(); void run(() => handleSave(event)) }}>
           <Stack gap="md">
+            {!activeBudget && (previousBudget ? <Box>
+              <Text size="sm" c="dimmed" mb="xs">{previousMonth.replace('-', '年')}月预算：{formatMoney(previousBudget.amount)}</Text>
+              <Button type="button" fullWidth variant="light" leftSection={<Copy size={16} />} disabled={busy} onClick={() => void run(handleInherit)}>沿用上月预算</Button>
+            </Box> : <Text size="sm" c="dimmed">上月未设置预算，可以直接填写本月金额。</Text>)}
             <NumberInput
               label="预算金额"
-              min={1}
+              disabled={busy}
+              min={0.01}
+              decimalScale={2}
               step={1}
               placeholder="请输入本月预算"
               value={amount}

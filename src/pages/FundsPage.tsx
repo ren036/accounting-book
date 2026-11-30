@@ -1,11 +1,14 @@
-import { useState } from "react";
-import { SegmentedControl, Title } from "@mantine/core";
+import { ActionIcon, Box, Group, SegmentedControl, Title } from "@mantine/core";
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import type { MonthlyBudget } from "../domain/budget";
 import type { SavingsBucket, SavingsMovement } from "../domain/savings";
 import type { Transaction } from "../domain/transaction";
 import { BudgetPage } from "./BudgetPage";
 import { SavingsPage } from "./SavingsPage";
 import { PageLayout } from "../ui/layout";
+import { useAsyncAction } from '../hooks/useAsyncAction';
+
+export type FundsTab = 'budget' | 'savings';
 
 type FundsPageProps = {
   transactions: Transaction[];
@@ -14,7 +17,12 @@ type FundsPageProps = {
   savingsMovements: SavingsMovement[];
   openingDisposableBalance: number;
   amountsHidden: boolean;
-  initialTab?: "budget" | "savings";
+  tab: FundsTab;
+  budgetMonth: string;
+  onBack?: () => void;
+  onTabChange: (tab: FundsTab) => void;
+  onBudgetMonthChange: (month: string) => void;
+  onToggleAmountsHidden: () => Promise<void>;
   onBudgetsChanged: () => Promise<void>;
   onSavingsChanged: () => Promise<void>;
   onOpeningBalanceChange: (value: number) => Promise<void>;
@@ -22,22 +30,26 @@ type FundsPageProps = {
 };
 
 export function FundsPage(props: FundsPageProps) {
-  const [tab, setTab] = useState<"budget" | "savings">(
-    props.initialTab ?? "savings",
-  );
+  const { tab, budgetMonth } = props;
+  const { busy, run } = useAsyncAction();
 
   return (
-    <PageLayout header={
+    <PageLayout scrollId={tab === 'savings' ? 'funds:savings' : `funds:budget:${budgetMonth}`} header={
       <>
-        <Title order={2} size="h4" ta="center">资金</Title>
+        <Group justify="space-between" wrap="nowrap">
+          {props.onBack ? <ActionIcon color="dark" variant="subtle" size="lg" aria-label="返回" onClick={props.onBack}><ArrowLeft size={22} /></ActionIcon> : <Box w={36} aria-hidden />}
+          <Title order={2} size="h4">资金</Title>
+          {tab === 'savings' ? <ActionIcon color="gray" variant="subtle" size="lg" disabled={busy} aria-label={props.amountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(props.onToggleAmountsHidden)}>{props.amountsHidden ? <EyeOff size={18} /> : <Eye size={18} />}</ActionIcon> : <Box w={36} aria-hidden />}
+        </Group>
         <SegmentedControl
           fullWidth
+          aria-label="资金功能"
           data={[
             { label: "储蓄", value: "savings" },
             { label: "预算", value: "budget" },
           ]}
           value={tab}
-          onChange={(value) => setTab(value as "budget" | "savings")}
+          onChange={(value) => props.onTabChange(value as FundsTab)}
         />
       </>
     }>
@@ -45,6 +57,8 @@ export function FundsPage(props: FundsPageProps) {
           <BudgetPage
             transactions={props.transactions}
             budgets={props.budgets}
+            month={budgetMonth}
+            onMonthChange={props.onBudgetMonthChange}
             onChanged={props.onBudgetsChanged}
             onOpenMonth={props.onOpenMonth}
           />

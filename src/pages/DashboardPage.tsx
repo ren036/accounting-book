@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
-import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, Stack, Text, Title, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
 import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
-import type { Transaction } from '../domain/transaction'
+import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudget } from '../domain/budget'
-import { searchTransactions } from '../domain/transaction'
 import { currentMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
 import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
@@ -28,10 +27,12 @@ type DashboardPageProps = {
   onCreate: () => void
   onOpenBudget: () => void
   onOpenSavings: () => void
+  onOpenMonth: (type: TransactionType, scope: TransactionScope) => void
+  onOpenSearch: () => void
   onBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
 
-export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onBalanceCardBackgroundChange }: DashboardPageProps) {
+export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onBalanceCardBackgroundChange }: DashboardPageProps) {
   const [searchQuery, setSearchQuery] = usePageState('dashboard-search', '')
   const { busy, run } = useAsyncAction()
   const backgroundInputRef = useRef<HTMLInputElement | null>(null)
@@ -39,6 +40,7 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
   const [pendingBackground, setPendingBackground] = useState<{ source: string; aspectRatio: number } | null>(null)
   const month = currentMonth()
   const summary = summarizeMonth(transactions, month)
+  const dailyExpense = summarizeMonth(filterTransactionsByScope(transactions, 'daily'), month).expense
   const budget = budgets.find((item) => item.month === month)
   const budgetProgress = budget ? summarizeBudget(transactions, budget) : null
   const groups = groupMonthTransactionsByDay(searchTransactions(transactions, searchQuery), month)
@@ -101,7 +103,7 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
           }}
         >
           <Group justify="space-between" align="center" wrap="nowrap">
-            <Group gap={4}><Text size="sm" c={balanceCardBackground ? 'rgba(255,255,255,.85)' : 'dimmed'} fw={500}>可支配余额</Text><ActionIcon disabled={busy} color="gray" c="inherit" variant="transparent" aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>{savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}</ActionIcon></Group>
+            <Group gap={4}><UnstyledButton aria-label="查看可支配余额与储蓄" onClick={onOpenSavings}><Text size="sm" c={balanceCardBackground ? 'rgba(255,255,255,.85)' : 'dimmed'} fw={500}>可支配余额</Text></UnstyledButton><ActionIcon disabled={busy} color="gray" c="inherit" variant="transparent" aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>{savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}</ActionIcon></Group>
             <Menu position="bottom-end" shadow="md">
               <Menu.Target>
                 <Button size="compact-xs" color={balanceCardBackground ? 'gray' : 'dark'} variant={balanceCardBackground ? 'white' : 'subtle'} rightSection={<ChevronDown size={12} />}>
@@ -130,13 +132,20 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
               showMessage('背景已更新')
             }}
           />}
-          <Group mt="auto" gap="xl" pt="md" wrap="nowrap" style={{ borderTop: `1px solid ${balanceCardBackground ? 'rgba(255,255,255,.3)' : 'var(--book-border)'}` }}>
-            <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>收入 <Text component="span" c={balanceCardBackground ? 'white' : 'teal.7'} fw={650}>{formatMoney(summary.income)}</Text></Text>
-            <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>支出 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(summary.expense)}</Text></Text>
-            <UnstyledButton ml="auto" c="inherit" onClick={onOpenSavings}>
+          <SimpleGrid cols={{ base: 2, xs: 4 }} mt="auto" spacing="xs" pt="sm" style={{ borderTop: `1px solid ${balanceCardBackground ? 'rgba(255,255,255,.3)' : 'var(--book-border)'}` }}>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月收入 ${formatMoney(summary.income)}`} onClick={() => onOpenMonth('income', 'all')}>
+              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>收入 <Text component="span" c={balanceCardBackground ? 'white' : 'teal.7'} fw={650}>{formatMoney(summary.income)}</Text></Text>
+            </UnstyledButton>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月日常消费 ${formatMoney(dailyExpense)}`} onClick={() => onOpenMonth('expense', 'daily')}>
+              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>日常消费 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(dailyExpense)}</Text></Text>
+            </UnstyledButton>
+            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月总支出 ${formatMoney(summary.expense)}`} onClick={() => onOpenMonth('expense', 'all')}>
+              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>总支出 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(summary.expense)}</Text></Text>
+            </UnstyledButton>
+            <UnstyledButton className="ledger-metric-link" c="inherit" onClick={onOpenSavings}>
               <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>储蓄 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatPrivateMoney(totalSavings, savingsAmountsHidden)}</Text></Text>
             </UnstyledButton>
-          </Group>
+          </SimpleGrid>
         </Paper>
         <Box component="button" type="button" className="ledger-panel" p="md" w="100%" ta="left" c="inherit" onClick={onOpenBudget}>
           <Stack gap="xs">
@@ -163,9 +172,10 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
         </Box>
       </>}>
         <CollapsibleTransactionSearch value={searchQuery} onChange={setSearchQuery}>
-          <Group gap="xs" align="baseline" px='xs'>
+          <Group gap="xs" align="baseline" px='xs' wrap="nowrap">
             <Title order={3} size="h5">{`${Number(month.slice(5))}月流水`}</Title>
             <Text size="xs" c="dimmed">{hasSearchQuery ? `${groups.reduce((count, group) => count + group.transactions.length, 0)} 条结果` : `${transactionCount} 笔`}</Text>
+            <Button ml="auto" variant="subtle" color="gray" size="compact-xs" aria-label="筛选全部账单" onClick={onOpenSearch}>筛选</Button>
           </Group>
         </CollapsibleTransactionSearch>
         {groups.length === 0 ? (

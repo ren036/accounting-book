@@ -13,17 +13,19 @@ type TransactionFormProps = {
   id?: string
   viewportHeight?: number
   initialTransaction?: Transaction
+  initialType?: TransactionType
+  initialDate?: string
   onSubmit: (fields: EditableTransactionFields, continueEntry?: boolean) => Promise<void>
   recentTransactions?: Transaction[]
   onSubmittingChange?: (busy: boolean) => void
 }
 
-export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, onSubmit, recentTransactions = [], onSubmittingChange }: TransactionFormProps) {
-  const [type, setType] = useState<TransactionType>(initialTransaction?.type ?? 'expense')
+export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, initialType = 'expense', initialDate, onSubmit, recentTransactions = [], onSubmittingChange }: TransactionFormProps) {
+  const [type, setType] = useState<TransactionType>(initialTransaction?.type ?? initialType)
   const [amount, setAmount] = useState(initialTransaction ? String(initialTransaction.amount) : '')
-  const [category, setCategory] = useState(initialTransaction?.category ?? recentTransactions.find((item) => item.type === 'expense')?.category ?? expenseCategories[0])
+  const [category, setCategory] = useState(() => initialTransaction?.category ?? recentTransactions.find((item) => item.type === initialType)?.category ?? (initialType === 'income' ? incomeCategories[0] : expenseCategories[0]))
   const [note, setNote] = useState(initialTransaction?.note ?? '')
-  const [occurredAt, setOccurredAt] = useState(initialTransaction?.occurredAt.slice(0, 10) ?? todayInputValue())
+  const [occurredAt, setOccurredAt] = useState(initialTransaction?.occurredAt.slice(0, 10) ?? initialDate ?? todayInputValue())
   const [includeInBudget, setIncludeInBudget] = useState(initialTransaction ? initialTransaction.includeInBudget !== false : true)
   const [showAmountKeyboard, setShowAmountKeyboard] = useState(true)
   const [continueEntry, setContinueEntry] = useState(false)

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { db, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, listTransactions, loadBackupSnapshot, recordBackupExport, saveBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setPreference } from './db'
+import { db, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, inheritPreviousBudget, listTransactions, loadBackupSnapshot, recordBackupExport, saveBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setPreference } from './db'
 import { createGeneralSavingsBucket, getBucketBalance, type SavingsBucket } from '../domain/savings'
 import type { BackupData } from './backup'
 
@@ -99,5 +99,33 @@ describe('database migrations', () => {
     await db.open()
     expect(await listTransactions()).toEqual([{ ...transaction, occurredAt: '2026-01-02' }])
     expect(db.verno).toBe(10)
+  })
+})
+
+describe('inheriting monthly budgets', () => {
+  it('copies the previous month across year boundaries without modifying the original', async () => {
+    await saveBudget({ month: '2026-12', amount: 3000.5 })
+    await inheritPreviousBudget('2027-01')
+    expect(await db.budgets.get('2027-01')).toEqual({ month: '2027-01', amount: 3000.5 })
+    expect(await db.budgets.get('2026-12')).toEqual({ month: '2026-12', amount: 3000.5 })
+    expect((await getBackupStatus()).changes).toBe(0)
+  })
+
+  it('does not overwrite an existing month, even on repeat clicks', async () => {
+    await saveBudget({ month: '2026-10', amount: 3000 })
+    await saveBudget({ month: '2026-11', amount: 2000 })
+    await expect(inheritPreviousBudget('2026-11')).rejects.toThrow('已经设置预算')
+    expect((await db.budgets.get('2026-11'))?.amount).toBe(2000)
+  })
+
+  it('does not fall back to an older budget if the immediately previous month is missing', async () => {
+    await saveBudget({ month: '2026-09', amount: 3000 })
+    await expect(inheritPreviousBudget('2026-11')).rejects.toThrow('上月尚未设置预算')
+    expect(await db.budgets.get('2026-11')).toBeUndefined()
+  })
+
+  it('rejects invalid months and zero amounts after rounding', async () => {
+    await expect(saveBudget({ month: '2026-99', amount: 100 })).rejects.toThrow('月份无效')
+    await expect(saveBudget({ month: '2026-11', amount: 0.001 })).rejects.toThrow('预算金额')
   })
 })

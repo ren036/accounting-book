@@ -2,7 +2,8 @@ import { Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAx
 import type { CategorySummary, MonthDetailSummary } from '../domain/summary'
 import { formatMoney } from '../lib/money'
 import { CategoryEmoji, getCategoryVisual } from './CategoryEmoji'
-import { Box, Center, Group, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Box, Center, Group, Paper, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
+import { ChevronRight } from 'lucide-react'
 
 const chartTooltipStyle = {
   border: '1px solid var(--book-border)',
@@ -34,8 +35,8 @@ export function MonthlyTrendChart({ months, expenseLabel = '支出' }: { months:
   )
 }
 
-export function ExpenseCategoryChart({ categories, daily = false }: { categories: CategorySummary[]; daily?: boolean }) {
-  return <CategoryChart categories={categories} eyebrow="消费构成" title={daily ? '日常消费分类' : '支出分类'} totalLabel={daily ? '日常消费' : '总支出'} />
+export function ExpenseCategoryChart({ categories, daily = false, onOpenCategory }: { categories: CategorySummary[]; daily?: boolean; onOpenCategory: (category: string) => void }) {
+  return <CategoryChart categories={categories} eyebrow="消费构成" title={daily ? '日常消费分类' : '支出分类'} totalLabel={daily ? '日常消费' : '总支出'} onOpenCategory={onOpenCategory} />
 }
 
 export function CategoryChart({
@@ -43,11 +44,13 @@ export function CategoryChart({
   eyebrow,
   title,
   totalLabel,
+  onOpenCategory,
 }: {
   categories: CategorySummary[]
   eyebrow: string
   title: string
   totalLabel: string
+  onOpenCategory: (category: string) => void
 }) {
   const data = groupSmallCategories(categories)
   const total = data.reduce((sum, item) => sum + item.amount, 0)
@@ -60,7 +63,7 @@ export function CategoryChart({
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie data={data} dataKey="amount" nameKey="category" innerRadius="58%" outerRadius="82%" paddingAngle={2} stroke="none">
-                  {data.map((item) => <Cell key={item.category} fill={getCategoryVisual(item.category).color} />)}
+                  {data.map((item) => <Cell key={item.aggregate ? 'aggregate' : `category:${item.category}`} fill={getCategoryVisual(item.category).color} />)}
                 </Pie>
                 <Tooltip formatter={(value) => `¥${formatMoney(Number(value))}`} contentStyle={chartTooltipStyle} />
               </PieChart>
@@ -68,14 +71,19 @@ export function CategoryChart({
             <Center pos="absolute" inset={0} style={{ pointerEvents: 'none' }}><Stack gap={2} align="center"><Text size="xs" c="dimmed">{totalLabel}</Text><Text fz="lg" fw={700}>¥{compactMoney(total)}</Text></Stack></Center>
           </Box>
           <Stack gap="xs">
-            {data.map((item) => (
-              <Box key={item.category}>
-                <Group gap={6} wrap="nowrap"><Box w={8} h={8} style={{ flexShrink: 0, borderRadius: '50%', background: getCategoryVisual(item.category).color }} /><Text size="xs" truncate><CategoryEmoji category={item.category} size={14} /> {item.category}</Text></Group>
-                <Text ml={14} size="xs" c="dimmed">
-                  {Math.round(item.amount / total * 100)}% · ¥{formatMoney(item.amount)}
-                </Text>
-              </Box>
-            ))}
+            {data.map((item) => {
+              const metric = <>
+                <Group gap={6} wrap="nowrap">
+                  <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: '50%', background: getCategoryVisual(item.category).color }} />
+                  <Text size="xs" truncate><CategoryEmoji category={item.category} size={14} /> {item.category}</Text>
+                  {!item.aggregate && <ChevronRight size={13} aria-hidden style={{ flexShrink: 0, marginLeft: 'auto' }} />}
+                </Group>
+                <Text ml={14} size="xs" c="dimmed">{Math.round(item.amount / total * 100)}% · ¥{formatMoney(item.amount)}</Text>
+              </>
+              return item.aggregate ? <Box key="aggregate">{metric}</Box> : (
+                <UnstyledButton key={`category:${item.category}`} aria-label={`查看${item.category}账单`} onClick={() => onOpenCategory(item.category)}>{metric}</UnstyledButton>
+              )
+            })}
           </Stack>
         </SimpleGrid>
       )}
@@ -89,9 +97,9 @@ function ChartCard({ eyebrow, title, children }: { eyebrow: string; title: strin
 
 function EmptyChart() { return <Center mih={192} bg="var(--book-surface-muted)" style={{ borderRadius: 16 }}><Text size="sm" c="dimmed">暂无数据</Text></Center> }
 
-function groupSmallCategories(categories: CategorySummary[]): CategorySummary[] {
+function groupSmallCategories(categories: CategorySummary[]): (CategorySummary & { aggregate?: true })[] {
   if (categories.length <= 6) return categories
-  return [...categories.slice(0, 5), { category: '其他', amount: categories.slice(5).reduce((sum, item) => sum + item.amount, 0) }]
+  return [...categories.slice(0, 5), { category: '其余分类', amount: categories.slice(5).reduce((sum, item) => sum + item.amount, 0), aggregate: true }]
 }
 
 function compactMoney(amount: number): string { return amount >= 10000 ? `${(amount / 10000).toFixed(amount >= 100000 ? 0 : 1)}万` : amount.toFixed(0) }

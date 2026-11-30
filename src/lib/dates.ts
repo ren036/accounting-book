@@ -35,6 +35,15 @@ export function currentYear(date = new Date()): string {
   return String(date.getFullYear())
 }
 
+export function getMonthEndDate(month: string): string {
+  if (!isSupportedOccurredAt(`${month}-01`)) throw new Error('月份无效')
+  const [year, monthNumber] = month.split('-').map(Number)
+  // setFullYear also supports years below 100.
+  const end = new Date(0)
+  end.setFullYear(year, monthNumber, 0)
+  return `${month}-${end.getDate()}`
+}
+
 export function shiftMonth(month: string, offset: number): string {
   const match = /^(\d{4})-(\d{2})$/.exec(month)
   const monthNumber = Number(match?.[2])

@@ -1,5 +1,5 @@
 import { Button, Flex, Group, Title } from '@mantine/core'
-import type { EditableTransactionFields, Transaction } from '../domain/transaction'
+import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
 import { TransactionForm } from '../components/TransactionForm'
 import { useState } from 'react'
 
@@ -8,6 +8,8 @@ type TransactionEditorPageProps = {
   formId: string
   viewportHeight: number
   initialTransaction?: Transaction
+  initialType?: TransactionType
+  initialDate?: string
   onCancel: () => void
   onSubmit: (fields: EditableTransactionFields, continueEntry?: boolean) => Promise<void>
   recentTransactions?: Transaction[]
@@ -18,6 +20,8 @@ export function TransactionEditorPage({
   formId,
   viewportHeight,
   initialTransaction,
+  initialType,
+  initialDate,
   onCancel,
   onSubmit,
   recentTransactions,
@@ -34,6 +38,8 @@ export function TransactionEditorPage({
         id={formId}
         viewportHeight={viewportHeight}
         initialTransaction={initialTransaction}
+        initialType={initialType}
+        initialDate={initialDate}
         onSubmit={onSubmit}
         onSubmittingChange={setSaving}
         recentTransactions={recentTransactions}

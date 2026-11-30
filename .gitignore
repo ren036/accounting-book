@@ -3,6 +3,8 @@ node_modules/
 
 # Build output
 dist/
+dist-android/
+/.android-toolchain/
 
 # Local environment files
 .env

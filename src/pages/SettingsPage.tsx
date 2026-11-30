@@ -8,11 +8,12 @@ import {
   clearAllData,
   getBackupStatus, importBackupData, loadBackupSnapshot, recordBackupExport, type ImportMode,
 } from '../lib/db'
-import { downloadBlob } from '../lib/download'
+import { saveBackupFile, usesAndroidBackupPicker } from '../lib/saveBackupFile'
 import { getStorageMode } from '../lib/storageMode'
 import { formatStorageSize, getLocalStorageInfo, type LocalStorageInfo } from '../lib/localStorageInfo'
 import { confirmAction } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
+import { usePageState } from '../context/PageStateContext'
 
 const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -25,14 +26,17 @@ const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
 
 type SettingsPageProps = {
   onChanged: () => Promise<void>
+  onOpenTransactions: () => void
+  onOpenSavings: () => void
 }
 
-export function SettingsPage({ onChanged }: SettingsPageProps) {
+export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: SettingsPageProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme()
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = usePageState('settings-message', '')
   const [selectedImportFile, setSelectedImportFile] = useState<File | null>(null)
   const { busy, run } = useAsyncAction()
   const [preview, setPreview] = useState<BackupData | null>(null)
+  const [importLinks, setImportLinks] = usePageState<{ transactions: boolean; savings: boolean } | null>('settings-import-links', null)
   const [importMode, setImportMode] = useState<ImportMode>('merge')
   const [backupStatus, setBackupStatus] = useState<Awaited<ReturnType<typeof getBackupStatus>> | null>(null)
   const [localStorageInfo, setLocalStorageInfo] = useState<LocalStorageInfo | null | undefined>(undefined)
@@ -59,6 +63,19 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
       ?.setAttribute('content', nextColorScheme === 'dark' ? '#12151a' : '#f5f6f8')
   }
 
+  async function exportBackupFile(blob: Blob, extension: 'json' | 'xlsx', revision: number) {
+    const fileType = extension === 'json' ? 'JSON' : 'Excel'
+    const saved = await saveBackupFile(blob, createBackupFileName(extension))
+    if (!saved) {
+      setMessage('已取消保存备份。')
+      return
+    }
+
+    await recordBackupExport(revision)
+    setBackupStatus(await getBackupStatus())
+    setMessage(usesAndroidBackupPicker ? `${fileType} 备份已保存。` : `${fileType} 备份已开始下载。`)
+  }
+
   async function handleJsonExport() {
     try {
       const { data, revision } = await loadBackupSnapshot()
@@ -66,10 +83,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
         type: 'application/json'
       })
 
-      downloadBlob(blob, createBackupFileName('json'))
-      await recordBackupExport(revision)
-      setBackupStatus(await getBackupStatus())
-      setMessage('JSON 备份已开始下载。')
+      await exportBackupFile(blob, 'json', revision)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导出失败。')
     }
@@ -83,10 +97,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       })
 
-      downloadBlob(blob, createBackupFileName('xlsx'))
-      await recordBackupExport(revision)
-      setBackupStatus(await getBackupStatus())
-      setMessage('Excel 备份已开始下载。')
+      await exportBackupFile(blob, 'xlsx', revision)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导出失败。')
     }
@@ -114,6 +125,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
     await onChanged()
     await refreshLocalStorageInfo()
     setBackupStatus(await getBackupStatus())
+    setImportLinks({ transactions: preview.transactions.length > 0, savings: preview.savingsBuckets.length > 0 || preview.savingsMovements.length > 0 })
     setMessage(importMode === 'restore' ? '已恢复账单、储蓄与初始余额，本机预算已保留。' : '已合并账单与储蓄，本机初始余额和预算已保留。')
   }
 
@@ -131,6 +143,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
     await onChanged()
     await refreshLocalStorageInfo()
     setBackupStatus(await getBackupStatus())
+    setImportLinks(null)
     setMessage('已清空全部数据。')
   }
 
@@ -161,8 +174,8 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
           <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
           <LocalStorageCard info={localStorageInfo} />
           {backupStatus && <Box mt="sm">
-            <Text size="sm">{backupStatus.lastExportAt ? `上次发起导出：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
-            <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。下载后请确认文件已保存。</Text>
+            <Text size="sm">{backupStatus.lastExportAt ? `${usesAndroidBackupPicker ? '上次保存备份' : '上次发起导出'}：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
+            <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
           </Box>}
         </Box>
 
@@ -181,6 +194,7 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
           disabled={busy}
           onChange={(file) => {
             setSelectedImportFile(file)
+            setImportLinks(null)
             setMessage(file ? `已选择文件：${file.name}` : '')
           }}
           clearable
@@ -194,6 +208,10 @@ export function SettingsPage({ onChanged }: SettingsPageProps) {
         </Button>
 
         {message && <Alert color="blue">{message}</Alert>}
+        {importLinks && <Group gap="xs">
+          {importLinks.transactions && <Button variant="light" size="compact-sm" onClick={onOpenTransactions}>查看账单</Button>}
+          {importLinks.savings && <Button variant="light" size="compact-sm" onClick={onOpenSavings}>查看储蓄</Button>}
+        </Group>}
 
         <Text ta="center" size="xs" c="dimmed">
           版本 v{__APP_VERSION__} · 更新于 {versionUpdatedAt}
@@ -219,7 +237,7 @@ function LocalStorageCard({ info }: { info: LocalStorageInfo | null | undefined 
   const description = info === undefined
     ? '正在读取存储空间...'
     : info === null
-      ? '数据保存在本机，当前浏览器未提供空间用量信息'
+      ? '数据保存在本机，当前环境未提供空间用量信息'
       : `已用 ${formatStorageSize(info.usage)} / 可用额度 ${formatStorageSize(info.quota)}`
 
   return (

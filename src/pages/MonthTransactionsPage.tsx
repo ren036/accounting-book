@@ -5,12 +5,11 @@ import { CategoryChart } from '../components/StatisticsCharts'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudget } from '../domain/budget'
 import { filterMonthTransactionsByType, groupMonthTransactionsByDay, summarizeCategoriesByPrefix, summarizeMonth } from '../domain/summary'
-import type { Transaction, TransactionType } from '../domain/transaction'
-import { searchTransactions } from '../domain/transaction'
+import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
-import { ActionIcon, Box, Group, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
-import { ArrowLeft } from 'lucide-react'
+import { ActionIcon, Box, Button, Group, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
+import { ArrowLeft, Plus, SlidersHorizontal } from 'lucide-react'
 import { EmptyState, SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 import { usePageState } from '../context/PageStateContext'
@@ -19,19 +18,26 @@ type MonthTransactionsPageProps = {
   month: string
   transactions: Transaction[]
   budget?: MonthlyBudget
+  budgetMonths: string[]
+  activeType: TransactionType
+  onTypeChange: (value: TransactionType) => void
+  expenseScope: TransactionScope
+  onExpenseScopeChange: (value: TransactionScope) => void
   onBack: () => void
   onChangeMonth: (month: string) => void
   onOpen: (id: string) => void
+  onOpenBudget: () => void
+  onOpenSearch: (category?: string) => void
+  onCreate?: () => void
 }
 
-export function MonthTransactionsPage({ month, transactions, budget, onBack, onChangeMonth, onOpen }: MonthTransactionsPageProps) {
-  const [activeType, setActiveType] = usePageState<TransactionType>(`month-type:${month}`, 'expense')
+export function MonthTransactionsPage({ month, transactions, budget, budgetMonths, activeType, onTypeChange, expenseScope, onExpenseScopeChange, onBack, onChangeMonth, onOpen, onOpenBudget, onOpenSearch, onCreate }: MonthTransactionsPageProps) {
   const [searchQuery, setSearchQuery] = usePageState(`month-search:${month}`, '')
   const selectableMonths = useMemo(() => {
     const recordedMonths = transactions
       .map((transaction) => transaction.occurredAt.slice(0, 7))
       .filter((value) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value))
-    const boundaries = [...recordedMonths, currentMonth(), month].sort()
+    const boundaries = [...recordedMonths, ...budgetMonths, currentMonth(), month].sort()
     const oldestMonth = boundaries[0]
     const newestMonth = boundaries.at(-1) ?? month
     const options: string[] = []
@@ -40,23 +46,22 @@ export function MonthTransactionsPage({ month, transactions, budget, onBack, onC
       options.push(value)
     }
     return options
-  }, [month, transactions])
-  const summary = summarizeMonth(transactions, month)
+  }, [month, transactions, budgetMonths])
+  const scopedTransactions = filterTransactionsByScope(transactions, expenseScope)
+  const summary = summarizeMonth(scopedTransactions, month)
   const budgetProgress = budget ? summarizeBudget(transactions, budget) : null
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const filteredTransactions = searchTransactions(
-    filterMonthTransactionsByType(transactions, month, activeType),
+    filterMonthTransactionsByType(scopedTransactions, month, activeType),
     searchQuery
   )
   const categories = summarizeCategoriesByPrefix(filteredTransactions, month, activeType)
   const groups = groupMonthTransactionsByDay(filteredTransactions, month)
+  const daily = expenseScope === 'daily'
+  const typeLabel = activeType === 'income' ? '收入' : daily ? '日常消费' : '支出'
   const emptyText = searchQuery.trim()
     ? '没有找到匹配的账单'
-    : activeType === 'expense' ? '这个月还没有支出' : '这个月还没有收入'
-  const changeMonth = (nextMonth: string) => {
-    setSearchQuery('')
-    onChangeMonth(nextMonth)
-  }
+    : `这个月还没有${typeLabel}`
 
   return (
     <PageLayout gap="xs" headerGap="xs" contentGap="sm" paddingTop="xs" header={<>
@@ -67,22 +72,32 @@ export function MonthTransactionsPage({ month, transactions, budget, onBack, onC
             aria-label="选择账单月份"
             value={month}
             data={selectableMonths.map((value) => ({ value, label: `${value.replace('-', '年')}月账单` }))}
-            onChange={(value) => value && changeMonth(value)}
+            onChange={(value) => value && onChangeMonth(value)}
             allowDeselect={false}
           />
           <Box w={36} aria-hidden="true" />
         </Group>
 
+        <SegmentedControl
+          fullWidth
+          aria-label="支出范围"
+          data={[{ label: '全部支出', value: 'all' }, { label: '日常消费', value: 'daily' }]}
+          value={expenseScope}
+          onChange={(value) => onExpenseScopeChange(value as TransactionScope)}
+        />
         <Paper p="sm"><SimpleGrid cols={3}>
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
-          <SummaryMetric label="支出" value={formatMoney(summary.expense)} />
-          <SummaryMetric label="结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />
+          <SummaryMetric label={daily ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
+          <SummaryMetric label={daily ? '日常结余' : '结余'} value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />
         </SimpleGrid></Paper>
         <Paper p="sm">
           <Stack gap={6}>
           <Group justify="space-between" align="flex-end">
             <Group gap="xs"><Text size="sm" c="dimmed">本月预算</Text><Text fw={700}>{budget ? formatMoney(budget.amount) : '未设置'}</Text></Group>
-            {budgetProgress && <Text fw={700} c={budgetProgress.remaining < 0 ? 'red.6' : 'teal.7'}>{budgetProgress.percentage.toFixed(0)}%</Text>}
+            <Group gap="xs">
+              {budgetProgress && <Text fw={700} c={budgetProgress.remaining < 0 ? 'red.6' : 'teal.7'}>{budgetProgress.percentage.toFixed(0)}%</Text>}
+              <Button size="compact-xs" variant="light" onClick={onOpenBudget}>{budget ? '管理预算' : '设置预算'}</Button>
+            </Group>
           </Group>
           {budgetProgress && (
             <>
@@ -98,15 +113,20 @@ export function MonthTransactionsPage({ month, transactions, budget, onBack, onC
             { label: '收入', value: 'income' },
           ]}
             value={activeType}
-            onChange={(value) => setActiveType(value as TransactionType)}
+            onChange={(value) => onTypeChange(value as TransactionType)}
           />
         </CollapsibleTransactionSearch>
       </>}>
+        <Group gap="xs" justify="space-between">
+          <Button variant="subtle" color="gray" size="compact-sm" leftSection={<SlidersHorizontal size={16} />} onClick={() => onOpenSearch()}>筛选本月</Button>
+          {onCreate && <Button variant="light" size="compact-sm" leftSection={<Plus size={16} />} onClick={onCreate}>记一笔</Button>}
+        </Group>
         <CategoryChart
           categories={categories}
           eyebrow="月度构成"
-          title={`${activeType === 'expense' ? '支出' : '收入'}分类`}
-          totalLabel={`总${activeType === 'expense' ? '支出' : '收入'}`}
+          title={`${typeLabel}分类`}
+          totalLabel={activeType === 'expense' && daily ? typeLabel : `总${typeLabel}`}
+          onOpenCategory={onOpenSearch}
         />
         {groups.length === 0 ? (
           <EmptyState>{emptyText}</EmptyState>

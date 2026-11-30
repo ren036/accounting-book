@@ -63,12 +63,12 @@ button {
   overflow-y: auto;
 }
 
-.page-layout:has(input:focus, textarea:focus, select:focus, [contenteditable='true']:focus) {
+.page-layout:has(input:not([type='radio'], [type='checkbox']):focus, textarea:focus, select:focus, [contenteditable='true']:focus) {
   height: auto;
   min-height: 100%;
 }
 
-.page-layout:has(input:focus, textarea:focus, select:focus, [contenteditable='true']:focus) > .page-layout__content {
+.page-layout:has(input:not([type='radio'], [type='checkbox']):focus, textarea:focus, select:focus, [contenteditable='true']:focus) > .page-layout__content {
   flex: none;
   overflow: visible;
 }
@@ -77,6 +77,23 @@ button {
   background: linear-gradient(135deg, var(--book-ledger-start) 0%, var(--book-ledger-middle) 58%, var(--book-ledger-end) 100%);
   border: 1px solid var(--book-border);
   box-shadow: 0 8px 24px var(--book-shadow);
+}
+
+.ledger-metric-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  text-align: start;
+}
+
+.ledger-metric-link::after {
+  content: '';
+  flex: 0 0 5px;
+  height: 5px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  opacity: .55;
+  transform: rotate(45deg);
 }
 
 .ledger-panel {

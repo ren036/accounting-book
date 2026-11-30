@@ -1,4 +1,4 @@
-import type { Transaction, TransactionType } from './transaction'
+import { filterTransactionsByScope, type Transaction, type TransactionScope, type TransactionType } from './transaction'
 
 export type MonthSummary = {
   income: number
@@ -33,12 +33,12 @@ export function summarizeCategoriesByPrefix(
 ): CategorySummary[] {
   const totals = transactions
     .filter((transaction) => transaction.type === type && transaction.occurredAt.startsWith(prefix))
-    .reduce<Record<string, number>>((result, transaction) => {
-      result[transaction.category] = (result[transaction.category] ?? 0) + transaction.amount
+    .reduce((result, transaction) => {
+      result.set(transaction.category, (result.get(transaction.category) ?? 0) + transaction.amount)
       return result
-    }, {})
+    }, new Map<string, number>())
 
-  return Object.entries(totals)
+  return Array.from(totals)
     .map(([category, amount]) => ({ category, amount }))
     .sort((a, b) => b.amount - a.amount)
 }
@@ -51,7 +51,7 @@ export function summarizeYear(transactions: Transaction[], year: string): MonthS
   return summarizeByDatePrefix(transactions, year)
 }
 
-export function summarizeYearMonths(transactions: Transaction[], year: string, currentMonth?: string): MonthDetailSummary[] {
+export function summarizeYearMonths(transactions: Transaction[], year: string, currentMonth?: string, scope: TransactionScope = 'all'): MonthDetailSummary[] {
   const oldestMonth = transactions.reduce<string | undefined>((oldest, transaction) => {
     const month = transaction.occurredAt.slice(0, 7)
     return oldest === undefined || month < oldest ? month : oldest
@@ -61,12 +61,13 @@ export function summarizeYearMonths(transactions: Transaction[], year: string, c
 
   if (upperBoundMonth < lowerBoundMonth) return []
 
+  const scopedTransactions = filterTransactionsByScope(transactions, scope)
   return Array.from({ length: upperBoundMonth - lowerBoundMonth + 1 }, (_item, index) => upperBoundMonth - index).map((monthNumber) => {
     const month = `${year}-${String(monthNumber).padStart(2, '0')}`
     return {
       month,
       label: `${monthNumber}月`,
-      ...summarizeMonth(transactions, month)
+      ...summarizeMonth(scopedTransactions, month)
     }
   })
 }

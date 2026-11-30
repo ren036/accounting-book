@@ -10,6 +10,7 @@ type PageLayoutProps = {
   headerGap?: StackProps['gap']
   contentGap?: StackProps['gap']
   paddingTop?: StackProps['pt']
+  scrollId?: string
 }
 
 export function PageLayout({
@@ -19,15 +20,15 @@ export function PageLayout({
   headerGap = 'md',
   contentGap = 'md',
   paddingTop = 'md',
+  scrollId,
 }: PageLayoutProps) {
   const { pathname, search } = useLocation()
   const memory = usePageMemory()
-  const scrollKey = `scroll:${pathname}${search}`
+  const scrollKey = `scroll:${scrollId ?? `${pathname}${search}`}`
   const content = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = Number(memory?.get(scrollKey) ?? 0)
-    // Restore once per mounted page; subsequent scrolling is recorded below.
-  }, [])
+  }, [memory, scrollKey])
   return (
     <Stack className="page-layout" h="100%" mih={0} gap={gap} p="sm" pt={paddingTop} pb={0}>
       <Stack className="page-layout__header" flex="0 0 auto" gap={headerGap}>{header}</Stack>

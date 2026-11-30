@@ -5,7 +5,7 @@ import { createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavings
 import { getBucketBalance } from '../domain/savings'
 import { validateBackupData, type BackupData } from './backup'
 import { requireMoney, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
-import { formatLocalDateTime } from './dates'
+import { formatLocalDateTime, isSupportedOccurredAt, shiftMonth } from './dates'
 
 type StoredTransaction = Omit<Transaction, 'includeInBudget'> & {
   includeInBudget?: boolean
@@ -241,7 +241,18 @@ export async function listBudgets(): Promise<MonthlyBudget[]> {
 }
 
 export async function saveBudget(budget: MonthlyBudget): Promise<void> {
-  await db.budgets.put(budget)
+  if (!isSupportedOccurredAt(`${budget.month}-01`)) throw new Error('预算月份无效')
+  await db.budgets.put({ month: budget.month, amount: requireMoney(budget.amount, '预算金额') })
+}
+
+export async function inheritPreviousBudget(month: string): Promise<void> {
+  if (!isSupportedOccurredAt(`${month}-01`)) throw new Error('预算月份无效')
+  await db.transaction('rw', db.budgets, async () => {
+    if (await db.budgets.get(month)) throw new Error('这个月已经设置预算，请直接修改金额')
+    const previous = await db.budgets.get(shiftMonth(month, -1))
+    if (!previous) throw new Error('上月尚未设置预算')
+    await db.budgets.put({ month, amount: requireMoney(previous.amount, '上月预算金额') })
+  })
 }
 
 export async function deleteBudget(month: string): Promise<void> {

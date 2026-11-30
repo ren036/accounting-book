@@ -10,7 +10,7 @@ type CollapsibleTransactionSearchProps = {
 }
 
 export function CollapsibleTransactionSearch({ value, onChange, children }: CollapsibleTransactionSearchProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(() => Boolean(value))
   const searchId = useId()
 
   return (
@@ -36,7 +36,7 @@ export function CollapsibleTransactionSearch({ value, onChange, children }: Coll
       <Box id={searchId} hidden={!expanded}>
         {expanded && (
           <TextInput
-            autoFocus
+            autoFocus={!value}
             aria-label="搜索账单"
             leftSection={<Search aria-hidden="true" size={19} strokeWidth={2.2} />}
             rightSection={value ? (
