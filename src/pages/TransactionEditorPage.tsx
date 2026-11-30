@@ -1,5 +1,6 @@
 import { Button, Flex, Group, Title } from '@mantine/core'
 import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
+import type { BillTemplate, TemplateFields } from '../domain/templates'
 import { TransactionForm } from '../components/TransactionForm'
 import { useState } from 'react'
 
@@ -10,6 +11,9 @@ type TransactionEditorPageProps = {
   initialTransaction?: Transaction
   initialType?: TransactionType
   initialDate?: string
+  initialPreset?: TemplateFields
+  templates?: BillTemplate[]
+  reminderLabel?: string
   onCancel: () => void
   onSubmit: (fields: EditableTransactionFields, continueEntry?: boolean) => Promise<void>
   recentTransactions?: Transaction[]
@@ -22,6 +26,9 @@ export function TransactionEditorPage({
   initialTransaction,
   initialType,
   initialDate,
+  initialPreset,
+  templates,
+  reminderLabel,
   onCancel,
   onSubmit,
   recentTransactions,
@@ -40,6 +47,9 @@ export function TransactionEditorPage({
         initialTransaction={initialTransaction}
         initialType={initialType}
         initialDate={initialDate}
+        initialPreset={initialPreset}
+        templates={templates}
+        reminderLabel={reminderLabel}
         onSubmit={onSubmit}
         onSubmittingChange={setSaving}
         recentTransactions={recentTransactions}

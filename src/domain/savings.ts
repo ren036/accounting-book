@@ -1,6 +1,7 @@
 import type { Transaction } from './transaction'
+import { sumTransactionAmounts } from './summary'
 import { formatLocalDateTime, shiftMonth } from '../lib/dates'
-import { roundMoney } from '../lib/money'
+import { fromCents, toCents } from '../lib/money'
 
 type SavingsBucketKind = 'general' | 'goal'
 export type SavingsBucketStatus = 'active' | 'used' | 'cancelled'
@@ -57,19 +58,15 @@ export function createGeneralSavingsBucket(): SavingsBucket {
 }
 
 export function getBucketBalance(movements: SavingsMovement[], bucketId: string): number {
-  return roundMoney(movements.reduce((balance, movement) => {
-    if (movement.bucketId !== bucketId) return balance
-    return movement.type === 'deposit'
-      ? balance + movement.amount
-      : balance - movement.amount
-  }, 0))
+  return fromCents(movements.reduce((balance, movement) => (
+    movement.bucketId === bucketId ? balance + movementCents(movement) : balance
+  ), 0))
 }
 
 export function getTotalSavings(movements: SavingsMovement[], buckets?: SavingsBucket[]): number {
   const closedIds = new Set(buckets?.filter(({ status }) => status === 'used' || status === 'cancelled').map(({ id }) => id) ?? [])
-  return roundMoney(movements.reduce((total, movement) => (
-    closedIds.has(movement.bucketId) ? total :
-    movement.type === 'deposit' ? total + movement.amount : total - movement.amount
+  return fromCents(movements.reduce((total, movement) => (
+    closedIds.has(movement.bucketId) ? total : total + movementCents(movement)
   ), 0))
 }
 
@@ -89,29 +86,22 @@ export function summarizeDisposable(
   openingBalance: number,
   before?: string
 ): DisposableSummary {
-  const totals = transactions.reduce((result, transaction) => {
-    if (before && transaction.occurredAt >= before) return result
-    result[transaction.type] += transaction.amount
-    return result
-  }, { income: 0, expense: 0 })
+  const { incomeCents, expenseCents } = sumTransactionAmounts(transactions, (transaction) => !before || transaction.occurredAt < before)
   const movementTotals = movements.reduce((result, movement) => {
     if (before && movement.occurredAt >= before) return result
-    result[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += movement.amount
+    result[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += toCents(movement.amount)
     return result
   }, { deposits: 0, withdrawals: 0 })
 
-  const income = roundMoney(totals.income)
-  const expense = roundMoney(totals.expense)
-  const deposits = roundMoney(movementTotals.deposits)
-  const withdrawals = roundMoney(movementTotals.withdrawals)
+  const openingCents = toCents(openingBalance)
 
   return {
-    openingBalance: roundMoney(openingBalance),
-    income,
-    expense,
-    deposits,
-    withdrawals,
-    balance: roundMoney(openingBalance + income - expense - deposits + withdrawals)
+    openingBalance: fromCents(openingCents),
+    income: fromCents(incomeCents),
+    expense: fromCents(expenseCents),
+    deposits: fromCents(movementTotals.deposits),
+    withdrawals: fromCents(movementTotals.withdrawals),
+    balance: fromCents(openingCents + incomeCents - expenseCents - movementTotals.deposits + movementTotals.withdrawals)
   }
 }
 
@@ -121,7 +111,7 @@ export function calibrateOpeningDisposableBalance(
   desiredBalance: number
 ): number {
   const activityBalance = summarizeDisposable(transactions, movements, 0).balance
-  return roundMoney(desiredBalance - activityBalance)
+  return fromCents(toCents(desiredBalance) - toCents(activityBalance))
 }
 
 export function getGoalProgress(bucket: SavingsBucket, balance: number): number {
@@ -137,16 +127,14 @@ export function summarizeSavingsMonths(movements: SavingsMovement[], year: strin
     if (!month.startsWith(year) || monthNumber < 1 || monthNumber > upperMonth) return result
 
     const totals = result[month] ??= { deposits: 0, withdrawals: 0 }
-    totals[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += movement.amount
+    totals[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += toCents(movement.amount)
     return result
   }, {})
 
   return Array.from({ length: upperMonth }, (_item, index) => index + 1).map((monthNumber) => {
     const month = `${year}-${String(monthNumber).padStart(2, '0')}`
     const totals = monthlyTotals[month] ?? { deposits: 0, withdrawals: 0 }
-    const deposits = roundMoney(totals.deposits)
-    const withdrawals = roundMoney(totals.withdrawals)
-    return { month, deposits, withdrawals, net: roundMoney(deposits - withdrawals) }
+    return displaySavingsMonth(month, totals)
   })
 }
 
@@ -155,22 +143,29 @@ export function summarizeRecentSavingsMonths(movements: SavingsMovement[], throu
   const totals = new Map(months.map((month) => [month, { deposits: 0, withdrawals: 0 }]))
   for (const movement of movements) {
     const total = totals.get(movement.occurredAt.slice(0, 7))
-    if (total) total[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += movement.amount
+    if (total) total[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += toCents(movement.amount)
   }
   return months.map((month) => {
     const total = totals.get(month)!
-    const deposits = roundMoney(total.deposits), withdrawals = roundMoney(total.withdrawals)
-    return { month, deposits, withdrawals, net: roundMoney(deposits - withdrawals) }
+    return displaySavingsMonth(month, total)
   })
 }
 
 export function getSuggestedMonthlyDeposit(bucket: SavingsBucket, balance: number, today = new Date()): number | null {
   if (bucket.kind !== 'goal' || bucket.status !== 'active' || !bucket.targetAmount || !bucket.targetDate) return null
-  const remainingCents = Math.max(Math.round(bucket.targetAmount * 100) - Math.round(balance * 100), 0)
+  const remainingCents = Math.max(toCents(bucket.targetAmount) - toCents(balance), 0)
   if (remainingCents === 0) return 0
 
   const [targetYear, targetMonth] = bucket.targetDate.split('-').map(Number)
   if (!targetYear || !targetMonth) return null
   const monthsRemaining = Math.max((targetYear - today.getFullYear()) * 12 + targetMonth - today.getMonth(), 1)
-  return Math.ceil(remainingCents / monthsRemaining) / 100
+  return fromCents(Math.ceil(remainingCents / monthsRemaining))
+}
+
+function movementCents(movement: SavingsMovement): number {
+  return toCents(movement.amount) * (movement.type === 'deposit' ? 1 : -1)
+}
+
+function displaySavingsMonth(month: string, cents: { deposits: number; withdrawals: number }): MonthlySavingsSummary {
+  return { month, deposits: fromCents(cents.deposits), withdrawals: fromCents(cents.withdrawals), net: fromCents(cents.deposits - cents.withdrawals) }
 }

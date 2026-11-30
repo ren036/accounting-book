@@ -1,6 +1,7 @@
 import { GENERAL_SAVINGS_BUCKET_ID, isSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
 import { isSupportedOccurredAt } from './dates'
+import { fromCents, toCents } from './money'
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('数据记录格式不正确')
@@ -13,11 +14,12 @@ function text(value: unknown, label: string, allowEmpty = false): string {
 }
 
 export function requireMoney(value: unknown, label = '金额', positive = true): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || (positive && Math.round(value * 100) <= 0)
-    || !Number.isSafeInteger(Math.round(value * 100)) || Math.abs(value * 100 - Math.round(value * 100)) > 0.00001) {
+  const cents = typeof value === 'number' ? toCents(value) : Number.NaN
+  if (typeof value !== 'number' || !Number.isSafeInteger(cents) || (positive && cents <= 0)
+    || Math.abs(value * 100 - cents) > 0.00001) {
     throw new Error(`${label}必须是有效数字，最多两位小数${positive ? '且大于 0' : ''}`)
   }
-  return Math.round(value * 100) / 100
+  return fromCents(cents)
 }
 
 export function requireDate(value: unknown): string {
@@ -72,7 +74,7 @@ export function validateSavingsLedger(buckets: SavingsBucket[], movements: Savin
     const days = daily.get(movement.bucketId) ?? new Map<string, number>()
     daily.set(movement.bucketId, days)
     const date = movement.occurredAt.slice(0, 10)
-    days.set(date, (days.get(date) ?? 0) + Math.round(movement.amount * 100) * (movement.type === 'deposit' ? 1 : -1))
+    days.set(date, (days.get(date) ?? 0) + toCents(movement.amount) * (movement.type === 'deposit' ? 1 : -1))
   }
   // Older backups may only contain dates. Validate each day's closing balance rather than guessing same-day order.
   for (const [bucketId, days] of daily) {

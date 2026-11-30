@@ -3,12 +3,12 @@ import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, SimpleGrid, Stac
 import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
-import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
+import { searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
-import { summarizeBudget } from '../domain/budget'
+import { summarizeBudgetSpending } from '../domain/budget'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
-import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, Repeat2, RotateCcw } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
 import { EmptyState, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
@@ -18,10 +18,12 @@ import { useAsyncAction } from '../hooks/useAsyncAction'
 type DashboardPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
+  categoryBudgetCount: number
   balanceCardBackground: string | null
   disposableBalance: number
   totalSavings: number
   savingsAmountsHidden: boolean
+  dueBillCount: number
   onToggleAmountsHidden: () => Promise<void>
   onOpen: (id: string) => void
   onCreate: () => void
@@ -29,10 +31,11 @@ type DashboardPageProps = {
   onOpenSavings: () => void
   onOpenMonth: (month: string, type: TransactionType, scope: TransactionScope) => void
   onOpenSearch: () => void
+  onOpenTemplates: () => void
   onBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
 
-export function DashboardPage({ transactions, budgets, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onBalanceCardBackgroundChange }: DashboardPageProps) {
+export function DashboardPage({ transactions, budgets, categoryBudgetCount, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, dueBillCount, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onOpenTemplates, onBalanceCardBackgroundChange }: DashboardPageProps) {
   const [searchQuery, setSearchQuery] = usePageState('dashboard-search', '')
   const { busy, run } = useAsyncAction()
   const backgroundInputRef = useRef<HTMLInputElement | null>(null)
@@ -43,9 +46,9 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
   const previousMonthBalance = summarizeMonth(transactions, previousMonth).balance
   const previousMonthBalanceText = formatPrivateMoney(previousMonthBalance, savingsAmountsHidden)
   const summary = summarizeMonth(transactions, month)
-  const dailyExpense = summarizeMonth(filterTransactionsByScope(transactions, 'daily'), month).expense
+  const dailyExpense = summary.dailyExpense
   const budget = budgets.find((item) => item.month === month)
-  const budgetProgress = budget ? summarizeBudget(transactions, budget) : null
+  const budgetProgress = budget ? summarizeBudgetSpending(dailyExpense, budget.amount) : null
   const groups = groupMonthTransactionsByDay(searchTransactions(transactions, searchQuery), month)
   const hasSearchQuery = searchQuery.trim().length > 0
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
@@ -167,9 +170,9 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
           <Group justify="space-between" gap="xs" wrap="nowrap">
             <Box>
               <Text size="sm" fw={700} lh={1.25}>本月预算</Text>
-              <Text size="xs" c="dimmed">{budget ? `已用 ${formatMoney(budgetProgress?.spent ?? 0)} / ${formatMoney(budget.amount)}` : '还没设置预算'}</Text>
+              <Text size="xs" c="dimmed">{budgetProgress && budget ? `总预算已用 ${formatMoney(budgetProgress.spent)} / ${formatMoney(budget.amount)}` : categoryBudgetCount > 0 ? `已设置 ${categoryBudgetCount} 项分类预算` : '还没设置预算'}</Text>
             </Box>
-            <Group gap={3} wrap="nowrap" c={budgetExceeded ? 'red.6' : 'teal.7'}><Text size="sm" fw={650}>{budgetProgress ? `${budgetProgress.percentage.toFixed(0)}%` : '去设置'}</Text><ArrowRight size={15} /></Group>
+            <Group gap={3} wrap="nowrap" c={budgetExceeded ? 'red.6' : 'teal.7'}><Text size="sm" fw={650}>{budgetProgress ? `${budgetProgress.percentage.toFixed(0)}%` : categoryBudgetCount > 0 ? '查看' : '去设置'}</Text><ArrowRight size={15} /></Group>
           </Group>
           {budgetProgress && (
             <>
@@ -180,11 +183,11 @@ export function DashboardPage({ transactions, budgets, balanceCardBackground, di
               </Group>
             </>
           )}
-          {!budgetProgress && (
-            <Text size="xs" c="dimmed">设一个数，月底更容易看清花了多少。</Text>
-          )}
           </Stack>
         </Box>
+        <Button variant="light" color={dueBillCount ? 'orange' : 'gray'} size="compact-md" leftSection={<Repeat2 size={16} aria-hidden />} onClick={onOpenTemplates}>
+          账单模板{dueBillCount > 0 && ` · ${dueBillCount} 项待确认`}
+        </Button>
       </>}>
         <CollapsibleTransactionSearch value={searchQuery} onChange={setSearchQuery}>
           <Group gap="xs" align="baseline" px='xs' wrap="nowrap">

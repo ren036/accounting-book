@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Box, Button, Divider, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
 import { HardDrive, Moon, Sun } from 'lucide-react'
+import type { Transaction } from '../domain/transaction'
 import { serializeBackup, type BackupData } from '../lib/backup'
 import { createBackupFileName } from '../lib/backupFileName'
+import { csvTemplate, readCsvTransactions } from '../lib/csvImport'
 import { parseImportFile } from '../lib/importBackup'
 import {
   clearAllData,
-  getBackupStatus, importBackupData, loadBackupSnapshot, recordBackupExport, type ImportMode,
+  getBackupStatus, importBackupData, importNewTransactions, loadBackupSnapshot, recordBackupExport, type ImportMode,
 } from '../lib/db'
 import { saveBackupFile, usesAndroidBackupPicker } from '../lib/saveBackupFile'
 import { getStorageMode } from '../lib/storageMode'
@@ -14,6 +16,8 @@ import { formatStorageSize, getLocalStorageInfo, type LocalStorageInfo } from '.
 import { confirmAction } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import { usePageState } from '../context/PageStateContext'
+import type { LedgerMutation } from '../context/AppDataContext'
+import { CsvImportPreview } from './settings/CsvImportPreview'
 
 const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -25,22 +29,27 @@ const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
 }).format(new Date(__APP_BUILD_TIME__))
 
 type SettingsPageProps = {
-  onChanged: () => Promise<void>
+  transactions: Transaction[]
+  mutateLedger: LedgerMutation
   onOpenTransactions: () => void
   onOpenSavings: () => void
 }
 
-export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: SettingsPageProps) {
+type ImportPreview = { kind: 'backup'; data: BackupData } | { kind: 'csv'; transactions: Transaction[] }
+
+export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, onOpenSavings }: SettingsPageProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme()
   const [message, setMessage] = usePageState('settings-message', '')
   const [selectedImportFile, setSelectedImportFile] = useState<File | null>(null)
   const { busy, run } = useAsyncAction()
-  const [preview, setPreview] = useState<BackupData | null>(null)
+  const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [importLinks, setImportLinks] = usePageState<{ transactions: boolean; savings: boolean } | null>('settings-import-links', null)
   const [importMode, setImportMode] = useState<ImportMode>('merge')
   const [backupStatus, setBackupStatus] = useState<Awaited<ReturnType<typeof getBackupStatus>> | null>(null)
+  const [backupStatusUnavailable, setBackupStatusUnavailable] = useState(false)
   const [localStorageInfo, setLocalStorageInfo] = useState<LocalStorageInfo | null | undefined>(undefined)
   const storageMode = getStorageMode()
+  const pendingCsvRows = getPendingCsvRows(preview, transactions)
 
   const refreshLocalStorageInfo = useCallback(async () => {
     try {
@@ -50,10 +59,20 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
     }
   }, [])
 
+  const refreshBackupStatus = useCallback(async () => {
+    try {
+      setBackupStatus(await getBackupStatus())
+      setBackupStatusUnavailable(false)
+    } catch {
+      setBackupStatus(null)
+      setBackupStatusUnavailable(true)
+    }
+  }, [])
+
   useEffect(() => {
     void refreshLocalStorageInfo()
-    void getBackupStatus().then(setBackupStatus).catch(() => setMessage('无法读取备份状态，请重试'))
-  }, [refreshLocalStorageInfo])
+    void refreshBackupStatus()
+  }, [refreshLocalStorageInfo, refreshBackupStatus])
 
   function handleColorSchemeChange(value: string) {
     const nextColorScheme = value === 'dark' ? 'dark' : 'light'
@@ -72,7 +91,7 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
     }
 
     await recordBackupExport(revision)
-    setBackupStatus(await getBackupStatus())
+    await refreshBackupStatus()
     setMessage(usesAndroidBackupPicker ? `${fileType} 备份已保存。` : `${fileType} 备份已开始下载。`)
   }
 
@@ -105,34 +124,59 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
 
   async function handleImport() {
     if (!selectedImportFile) {
-      setMessage('请先选择要导入的备份文件。')
+      setMessage('请先选择要导入的文件。')
       return
     }
 
     try {
+      if (selectedImportFile.name.toLowerCase().endsWith('.csv')) {
+        setPreview({ kind: 'csv', transactions: await readCsvTransactions(selectedImportFile) })
+        return
+      }
       const importResult = await parseImportFile(selectedImportFile)
       setImportMode('merge')
-      setPreview(importResult.data)
+      setPreview({ kind: 'backup', data: importResult.data })
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导入失败。')
     }
   }
 
-  async function confirmImport() {
-    if (!preview) return
-    await importBackupData(preview, importMode)
+  async function downloadCsvTemplate() {
+    const saved = await saveBackupFile(new Blob([csvTemplate], { type: 'text/csv' }), '记账本导入模板.csv')
+    setMessage(saved ? usesAndroidBackupPicker ? 'CSV 模板已保存。' : 'CSV 模板已开始下载。' : '已取消保存 CSV 模板。')
+    setImportLinks(null)
+  }
+
+  function completeImport(message: string, links: { transactions: boolean; savings: boolean }) {
     setPreview(null)
     setSelectedImportFile(null)
-    await onChanged()
-    await refreshLocalStorageInfo()
-    setBackupStatus(await getBackupStatus())
-    setImportLinks({ transactions: preview.transactions.length > 0, savings: preview.savingsBuckets.length > 0 || preview.savingsMovements.length > 0 })
-    setMessage(importMode === 'restore' ? '已恢复账单、储蓄与初始余额，本机预算已保留。' : '已合并账单与储蓄，本机初始余额和预算已保留。')
+    setImportLinks(links)
+    setMessage(message)
+  }
+
+  async function confirmImport() {
+    if (!preview) return
+    if (preview.kind === 'csv') {
+      let result: Awaited<ReturnType<typeof importNewTransactions>>
+      await mutateLedger(async () => { result = await importNewTransactions(preview.transactions) }, () => {
+        const summary = `CSV 导入完成，新增 ${result.added} 笔${result.skipped > 0 ? `，跳过 ${result.skipped} 笔已导入账单` : ''}。`
+        completeImport(summary, { transactions: result.added > 0 || result.skipped > 0, savings: false })
+      })
+    } else {
+      const { data } = preview
+      await mutateLedger(() => importBackupData(data, importMode), () => {
+        completeImport(importMode === 'restore' ? '已恢复账单、储蓄与初始余额，本机预算已保留。' : '已合并账单与储蓄，本机初始余额和预算已保留。', {
+          transactions: data.transactions.length > 0,
+          savings: data.savingsBuckets.length > 0 || data.savingsMovements.length > 0,
+        })
+      })
+    }
+    await Promise.all([refreshLocalStorageInfo(), refreshBackupStatus()])
   }
 
   async function handleClearAll() {
     const confirmed = await confirmAction({
-      message: '确定清空全部账单、预算、储蓄和初始余额吗？此操作不可恢复。',
+      message: '确定清空全部账单、模板、周期提醒、预算、储蓄和初始余额吗？此操作不可恢复。',
       confirmLabel: '清空',
       cancelLabel: '取消',
       destructive: true,
@@ -140,12 +184,11 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
 
     if (!confirmed) return
 
-    await clearAllData()
-    await onChanged()
-    await refreshLocalStorageInfo()
-    setBackupStatus(await getBackupStatus())
-    setImportLinks(null)
-    setMessage('已清空全部数据。')
+    await mutateLedger(clearAllData, () => {
+      setImportLinks(null)
+      setMessage('已清空全部数据。')
+    })
+    await Promise.all([refreshLocalStorageInfo(), refreshBackupStatus()])
   }
 
   return (
@@ -174,6 +217,7 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
           <Text fw={700}>数据与存储</Text>
           <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
           <LocalStorageCard info={localStorageInfo} />
+          {backupStatusUnavailable && <Text mt="sm" size="xs" c="dimmed">暂时无法读取备份状态</Text>}
           {backupStatus && <Box mt="sm">
             <Text size="sm">{backupStatus.lastExportAt ? `${usesAndroidBackupPicker ? '上次保存备份' : '上次发起导出'}：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
             <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
@@ -189,8 +233,9 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
           导出 Excel
         </Button>
         <FileInput
-          label="导入备份"
-          accept=".json,.xls,.xlsx,application/json"
+          label="导入文件"
+          description="支持 JSON / Excel 备份和 CSV 账单。CSV 首行填写列名。"
+          accept=".json,.xls,.xlsx,.csv,application/json,text/csv"
           value={selectedImportFile}
           disabled={busy}
           onChange={(file) => {
@@ -200,6 +245,9 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
           }}
           clearable
         />
+        <Button type="button" size="compact-sm" variant="subtle" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => void run(downloadCsvTemplate)}>
+          下载 CSV 模板
+        </Button>
         <Button type="button" onClick={() => void run(handleImport)} disabled={!selectedImportFile || busy}>
           预览导入
         </Button>
@@ -219,9 +267,10 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
         </Text>
         </Stack>
       </Paper>
-      <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title="确认导入内容" centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
-        {preview && <Stack>
-          <Text size="sm">账单 {preview.transactions.length} 笔 · 储蓄目标 {preview.savingsBuckets.length} 项 · 储蓄流水 {preview.savingsMovements.length} 条</Text>
+      <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title={preview?.kind === 'csv' ? 'CSV 导入预览' : '确认导入内容'} centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
+        {preview?.kind === 'csv' && <CsvImportPreview rows={pendingCsvRows} skipped={preview.transactions.length - pendingCsvRows.length} busy={busy} onConfirm={() => void run(confirmImport)} />}
+        {preview?.kind === 'backup' && <Stack>
+          <Text size="sm">账单 {preview.data.transactions.length} 笔 · 储蓄目标 {preview.data.savingsBuckets.length} 项 · 储蓄流水 {preview.data.savingsMovements.length} 条</Text>
           <SegmentedControl disabled={busy} fullWidth value={importMode} onChange={(value) => setImportMode(value as ImportMode)} data={[{ value: 'merge', label: '合并到本机' }, { value: 'restore', label: '恢复账单与储蓄' }]} />
           <Alert color={importMode === 'restore' ? 'orange' : 'blue'}>
             {importMode === 'restore'
@@ -234,6 +283,13 @@ export function SettingsPage({ onChanged, onOpenTransactions, onOpenSavings }: S
     </Box>
   )
 }
+
+function getPendingCsvRows(preview: ImportPreview | null, transactions: Transaction[]): Transaction[] {
+  if (preview?.kind !== 'csv') return []
+  const existingIds = new Set(transactions.map(({ id }) => id))
+  return preview.transactions.filter(({ id }) => !existingIds.has(id))
+}
+
 function LocalStorageCard({ info }: { info: LocalStorageInfo | null | undefined }) {
   const description = info === undefined
     ? '正在读取存储空间...'

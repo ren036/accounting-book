@@ -1,18 +1,20 @@
 import { ActionIcon, Box, Group, SegmentedControl, Title } from "@mantine/core";
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
-import type { MonthlyBudget } from "../domain/budget";
+import type { CategoryBudget, MonthlyBudget } from "../domain/budget";
 import type { SavingsBucket, SavingsMovement } from "../domain/savings";
 import type { Transaction } from "../domain/transaction";
 import { BudgetPage } from "./BudgetPage";
 import { SavingsPage } from "./SavingsPage";
 import { PageLayout } from "../ui/layout";
 import { useAsyncAction } from '../hooks/useAsyncAction';
+import type { LedgerMutation } from '../context/AppDataContext';
 
 export type FundsTab = 'budget' | 'savings';
 
 type FundsPageProps = {
   transactions: Transaction[];
   budgets: MonthlyBudget[];
+  categoryBudgets: CategoryBudget[];
   savingsBuckets: SavingsBucket[];
   savingsMovements: SavingsMovement[];
   openingDisposableBalance: number;
@@ -23,10 +25,10 @@ type FundsPageProps = {
   onTabChange: (tab: FundsTab) => void;
   onBudgetMonthChange: (month: string) => void;
   onToggleAmountsHidden: () => Promise<void>;
-  onBudgetsChanged: () => Promise<void>;
-  onSavingsChanged: () => Promise<void>;
+  mutateLedger: LedgerMutation;
   onCalibrateBalance: (value: number) => Promise<void>;
   onOpenMonth: (month: string) => void;
+  onOpenCategory: (month: string, category: string) => void;
 };
 
 export function FundsPage(props: FundsPageProps) {
@@ -57,10 +59,12 @@ export function FundsPage(props: FundsPageProps) {
           <BudgetPage
             transactions={props.transactions}
             budgets={props.budgets}
+            categoryBudgets={props.categoryBudgets}
             month={budgetMonth}
             onMonthChange={props.onBudgetMonthChange}
-            onChanged={props.onBudgetsChanged}
+            mutateLedger={props.mutateLedger}
             onOpenMonth={props.onOpenMonth}
+            onOpenCategory={props.onOpenCategory}
           />
         ) : (
           <SavingsPage
@@ -69,7 +73,7 @@ export function FundsPage(props: FundsPageProps) {
             movements={props.savingsMovements}
             openingDisposableBalance={props.openingDisposableBalance}
             amountsHidden={props.amountsHidden}
-            onChanged={props.onSavingsChanged}
+            mutateLedger={props.mutateLedger}
             onCalibrateBalance={props.onCalibrateBalance}
           />
         )}

@@ -1,32 +1,37 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Button, Divider, Group, NumberInput, Paper, Progress, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
 import { Copy } from 'lucide-react'
-import type { MonthlyBudget } from '../domain/budget'
+import type { CategoryBudget, MonthlyBudget } from '../domain/budget'
 import { getBudgetPace, summarizeBudget } from '../domain/budget'
 import type { Transaction } from '../domain/transaction'
 import { currentMonth, isSupportedOccurredAt, shiftMonth } from '../lib/dates'
 import { deleteBudget, inheritPreviousBudget, saveBudget } from '../lib/db'
-import { formatMoney, roundMoney } from '../lib/money'
+import { formatMoney, parsePositiveMoney } from '../lib/money'
 import { confirmAction, showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
+import type { LedgerMutation } from '../context/AppDataContext'
+import { CategoryBudgetsSection } from './budget/CategoryBudgetsSection'
 
 type BudgetPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
+  categoryBudgets: CategoryBudget[]
   month: string
   onMonthChange: (month: string) => void
-  onChanged: () => Promise<void>
+  mutateLedger: LedgerMutation
   onOpenMonth: (month: string) => void
+  onOpenCategory: (month: string, category: string) => void
 }
 
-export function BudgetPage({ transactions, budgets, month, onMonthChange, onChanged, onOpenMonth }: BudgetPageProps) {
+export function BudgetPage({ transactions, budgets, categoryBudgets, month, onMonthChange, mutateLedger, onOpenMonth, onOpenCategory }: BudgetPageProps) {
   const { busy, run } = useAsyncAction()
-  const activeBudget = useMemo(() => budgets.find((budget) => budget.month === month), [budgets, month])
+  const activeBudget = budgets.find((budget) => budget.month === month)
+  const savedAmount = activeBudget?.amount
   const [amount, setAmount] = useState('')
 
   useEffect(() => {
-    setAmount(activeBudget ? String(activeBudget.amount) : '')
-  }, [activeBudget, month])
+    setAmount(savedAmount === undefined ? '' : String(savedAmount))
+  }, [savedAmount, month])
 
   const progress = activeBudget ? summarizeBudget(transactions, activeBudget) : null
   const previousMonth = shiftMonth(month, -1)
@@ -36,36 +41,29 @@ export function BudgetPage({ transactions, budgets, month, onMonthChange, onChan
   const barPercentage = progress ? Math.min(Math.max(progress.percentage, 0), 100) : 0
 
   async function handleInherit() {
-    await inheritPreviousBudget(month)
-    await onChanged()
-    showMessage('已沿用上月预算')
+    await mutateLedger(() => inheritPreviousBudget(month), () => showMessage('已沿用上月总预算'))
   }
 
-  async function handleSave(event: React.FormEvent) {
-    event.preventDefault()
-    const numericAmount = Number(amount)
-    if (!Number.isFinite(numericAmount) || roundMoney(numericAmount) <= 0) {
-      showMessage('请输入大于 0 的预算金额')
+  async function handleSave() {
+    const numericAmount = parsePositiveMoney(amount)
+    if (numericAmount === null) {
+      showMessage('请输入大于 0 的总预算金额')
       return
     }
 
-    await saveBudget({ month, amount: roundMoney(numericAmount) })
-    await onChanged()
-    showMessage('预算已保存')
+    await mutateLedger(() => saveBudget({ month, amount: numericAmount }), () => showMessage('总预算已保存'))
   }
 
   async function handleDelete() {
     if (!activeBudget) return
     const confirmed = await confirmAction({
-      message: `确定清除 ${month.replace('-', '年')}月的预算吗？`,
+      message: `确定清除 ${month.replace('-', '年')}月的总预算吗？`,
       confirmLabel: '清除',
       cancelLabel: '取消',
       destructive: true,
     })
     if (!confirmed) return
-    await deleteBudget(month)
-    await onChanged()
-    showMessage('预算已清除')
+    await mutateLedger(() => deleteBudget(month), () => showMessage('总预算已清除'))
   }
 
   return (
@@ -86,7 +84,7 @@ export function BudgetPage({ transactions, budgets, month, onMonthChange, onChan
           <Stack gap="md">
             <Group justify="space-between" align="flex-end">
               <Box>
-                <Text size="sm" c="dimmed">{activeBudget ? '预算金额' : '尚未设置预算'}</Text>
+                <Text size="sm" c="dimmed">{activeBudget ? '月度总预算' : '尚未设置总预算'}</Text>
                 <Text mt={4} fz={30} fw={700}>{activeBudget ? formatMoney(activeBudget.amount) : '—'}</Text>
               </Box>
               {progress && <Text fw={600} c={progress.remaining < 0 ? 'red.6' : 'teal.7'}>{progress.percentage.toFixed(0)}%</Text>}
@@ -110,26 +108,27 @@ export function BudgetPage({ transactions, budgets, month, onMonthChange, onChan
           </Stack>
         </Paper>
 
-        <Paper component="form" p="lg" onSubmit={(event) => { event.preventDefault(); void run(() => handleSave(event)) }}>
+        <Paper component="form" p="lg" onSubmit={(event) => { event.preventDefault(); void run(handleSave) }}>
           <Stack gap="md">
             {!activeBudget && (previousBudget ? <Box>
-              <Text size="sm" c="dimmed" mb="xs">{previousMonth.replace('-', '年')}月预算：{formatMoney(previousBudget.amount)}</Text>
-              <Button type="button" fullWidth variant="light" leftSection={<Copy size={16} />} disabled={busy} onClick={() => void run(handleInherit)}>沿用上月预算</Button>
-            </Box> : <Text size="sm" c="dimmed">上月未设置预算，可以直接填写本月金额。</Text>)}
+              <Text size="sm" c="dimmed" mb="xs">{previousMonth.replace('-', '年')}月总预算 {formatMoney(previousBudget.amount)}</Text>
+              <Button type="button" fullWidth variant="light" leftSection={<Copy size={16} />} disabled={busy} onClick={() => void run(handleInherit)}>沿用上月总预算</Button>
+            </Box> : <Text size="sm" c="dimmed">上月未设置总预算。</Text>)}
             <NumberInput
-              label="预算金额"
+              label="总预算金额"
               disabled={busy}
               min={0.01}
               decimalScale={2}
               step={1}
-              placeholder="请输入本月预算"
+              placeholder="请输入本月总预算"
               value={amount}
               onChange={(value) => setAmount(String(value))}
             />
-            <Button type="submit" loading={busy}>{activeBudget ? '更新预算' : '设置预算'}</Button>
-            {activeBudget && <Button color="red" variant="subtle" type="button" disabled={busy} onClick={() => void run(handleDelete)}>清除本月预算</Button>}
+            <Button type="submit" loading={busy}>{activeBudget ? '更新总预算' : '设置总预算'}</Button>
+            {activeBudget && <Button color="red" variant="subtle" type="button" disabled={busy} onClick={() => void run(handleDelete)}>清除总预算</Button>}
           </Stack>
         </Paper>
+        <CategoryBudgetsSection key={month} month={month} transactions={transactions} budgets={categoryBudgets} mutateLedger={mutateLedger} onOpenCategory={onOpenCategory} />
     </Stack>
   )
 }

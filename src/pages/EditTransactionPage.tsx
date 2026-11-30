@@ -3,19 +3,20 @@ import type { EditableTransactionFields, Transaction } from '../domain/transacti
 import { updateTransaction } from '../domain/transaction'
 import { saveTransaction } from '../lib/db'
 import { showMessage } from '../ui/feedback'
+import { useAppData } from '../context/AppDataContext'
 
 type EditTransactionPageProps = {
   transaction: Transaction
   viewportHeight: number
   onCancel: () => void
-  onSaved: () => Promise<void>
+  onSaved: () => void
 }
 
 export function EditTransactionPage({ transaction, viewportHeight, onCancel, onSaved }: EditTransactionPageProps) {
+  const { mutateLedger } = useAppData()
   async function handleSubmit(fields: EditableTransactionFields) {
-    await saveTransaction(updateTransaction(transaction, fields))
-    await onSaved()
-    showMessage('修改成功')
+    await mutateLedger(() => saveTransaction(updateTransaction(transaction, fields)), () => showMessage('修改成功'))
+    onSaved()
   }
 
   return (

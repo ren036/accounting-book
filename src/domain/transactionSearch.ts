@@ -1,5 +1,7 @@
 import { isSupportedOccurredAt } from '../lib/dates'
-import { searchTransactions, type Transaction, type TransactionScope, type TransactionType } from './transaction'
+import { fromCents, toCents } from '../lib/money'
+import { sumTransactionAmounts } from './summary'
+import { isDailyExpense, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from './transaction'
 
 export type TransactionSearchFilters = {
   year: string
@@ -23,7 +25,7 @@ export function validateSearchFilters(filters: TransactionSearchFilters): string
   }
   if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) return '开始日期不能晚于结束日期'
   for (const value of [filters.minAmount, filters.maxAmount]) {
-    if (value.trim() && (!/^\d+(?:\.\d{1,2})?$/.test(value.trim()) || !Number.isSafeInteger(Math.round(Number(value) * 100)))) return '金额须为不小于 0 的数字，最多两位小数'
+    if (value.trim() && (!/^\d+(?:\.\d{1,2})?$/.test(value.trim()) || !Number.isSafeInteger(toCents(Number(value))))) return '金额须为不小于 0 的数字，最多两位小数'
   }
   if (filters.minAmount.trim() && filters.maxAmount.trim() && Number(filters.minAmount) > Number(filters.maxAmount)) return '最低金额不能大于最高金额'
   return null
@@ -31,14 +33,14 @@ export function validateSearchFilters(filters: TransactionSearchFilters): string
 
 export function filterSearchTransactions(transactions: Transaction[], query: string, filters: TransactionSearchFilters): Transaction[] {
   if (validateSearchFilters(filters)) return []
-  const min = filters.minAmount.trim() ? Math.round(Number(filters.minAmount) * 100) : null
-  const max = filters.maxAmount.trim() ? Math.round(Number(filters.maxAmount) * 100) : null
+  const min = filters.minAmount.trim() ? toCents(Number(filters.minAmount)) : null
+  const max = filters.maxAmount.trim() ? toCents(Number(filters.maxAmount)) : null
   const filtered = transactions.filter((transaction) => {
     const date = transaction.occurredAt.slice(0, 10)
-    const amount = Math.round(transaction.amount * 100)
+    const amount = toCents(transaction.amount)
     return (filters.year === 'all' || date.startsWith(`${filters.year}-`))
       && (filters.type === 'all' || transaction.type === filters.type)
-      && (filters.expenseScope !== 'daily' || transaction.type !== 'expense' || transaction.includeInBudget !== false)
+      && (filters.expenseScope !== 'daily' || transaction.type === 'income' || isDailyExpense(transaction))
       && (!filters.category || transaction.category === filters.category)
       && (!filters.startDate || date >= filters.startDate)
       && (!filters.endDate || date <= filters.endDate)
@@ -48,12 +50,8 @@ export function filterSearchTransactions(transactions: Transaction[], query: str
 }
 
 export function summarizeSearchResults(transactions: Transaction[]) {
-  let income = 0, expense = 0
-  for (const transaction of transactions) {
-    if (transaction.type === 'income') income += Math.round(transaction.amount * 100)
-    else expense += Math.round(transaction.amount * 100)
-  }
-  return { income: income / 100, expense: expense / 100, balance: (income - expense) / 100 }
+  const { incomeCents, expenseCents } = sumTransactionAmounts(transactions)
+  return { income: fromCents(incomeCents), expense: fromCents(expenseCents), balance: fromCents(incomeCents - expenseCents) }
 }
 
 export function countSearchFilters(filters: TransactionSearchFilters): number {

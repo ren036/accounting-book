@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { expenseCategories, incomeCategories } from '../domain/categories'
+import type { BillTemplate, TemplateFields } from '../domain/templates'
 import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
 import { combineDateWithTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
-import { parseAmountExpression, roundMoney } from '../lib/money'
+import { formatMoney, fromCents, parseAmountExpression, toCents } from '../lib/money'
 import { AmountInput, AmountKeyboard } from './AmountInput'
 import { CategoryPicker } from './CategoryPicker'
-import { Box, Button, Divider, Flex, Group, Paper, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core'
+import { Alert, Box, Button, Divider, Flex, Group, Paper, SegmentedControl, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core'
 import { showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 
@@ -15,26 +16,30 @@ type TransactionFormProps = {
   initialTransaction?: Transaction
   initialType?: TransactionType
   initialDate?: string
+  initialPreset?: TemplateFields
+  templates?: BillTemplate[]
+  reminderLabel?: string
   onSubmit: (fields: EditableTransactionFields, continueEntry?: boolean) => Promise<void>
   recentTransactions?: Transaction[]
   onSubmittingChange?: (busy: boolean) => void
 }
 
-export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, initialType = 'expense', initialDate, onSubmit, recentTransactions = [], onSubmittingChange }: TransactionFormProps) {
-  const [type, setType] = useState<TransactionType>(initialTransaction?.type ?? initialType)
-  const [amount, setAmount] = useState(initialTransaction ? String(initialTransaction.amount) : '')
+export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, initialType = 'expense', initialDate, initialPreset, templates = [], reminderLabel, onSubmit, recentTransactions = [], onSubmittingChange }: TransactionFormProps) {
+  const initialFields = initialTransaction ?? initialPreset
+  const [type, setType] = useState<TransactionType>(initialFields?.type ?? initialType)
+  const [amount, setAmount] = useState(initialFields ? String(initialFields.amount) : '')
   const [selectedCategories, setSelectedCategories] = useState<Record<TransactionType, string>>(() => {
     const defaults = {
       expense: recentTransactions.find((item) => item.type === 'expense')?.category ?? expenseCategories[0],
       income: recentTransactions.find((item) => item.type === 'income')?.category ?? incomeCategories[0],
     }
-    if (initialTransaction) defaults[initialTransaction.type] = initialTransaction.category
+    if (initialFields) defaults[initialFields.type] = initialFields.category
     return defaults
   })
   const category = selectedCategories[type]
-  const [note, setNote] = useState(initialTransaction?.note ?? '')
+  const [note, setNote] = useState(initialFields?.note ?? '')
   const [occurredAt, setOccurredAt] = useState(initialTransaction?.occurredAt.slice(0, 10) ?? initialDate ?? todayInputValue())
-  const [includeInBudget, setIncludeInBudget] = useState(initialTransaction?.type !== 'expense' || initialTransaction.includeInBudget !== false)
+  const [includeInBudget, setIncludeInBudget] = useState(initialFields?.type !== 'expense' || initialFields.includeInBudget !== false)
   const [showAmountKeyboard, setShowAmountKeyboard] = useState(true)
   const [continueEntry, setContinueEntry] = useState(false)
   const { busy, run } = useAsyncAction()
@@ -60,8 +65,8 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
     event.preventDefault()
     if (busy) return
 
-    const numericAmount = parseAmountExpression(amount)
-    if (!Number.isFinite(numericAmount) || roundMoney(numericAmount) <= 0 || !Number.isSafeInteger(Math.round(numericAmount * 100))) {
+    const cents = toCents(parseAmountExpression(amount))
+    if (!Number.isSafeInteger(cents) || cents <= 0) {
       showMessage('请输入大于 0 的金额')
       return
     }
@@ -69,19 +74,29 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
     if (!isSupportedOccurredAt(occurredAt) || occurredAt > maxDate) return showMessage('请选择有效日期')
     const fields = {
       type,
-      amount: roundMoney(numericAmount),
+      amount: fromCents(cents),
       category,
       note: note.trim(),
       occurredAt: combineDateWithTime(occurredAt, initialTransaction?.occurredAt),
       includeInBudget: type === 'expense' && includeInBudget
     }
 
-    const saved = await run(() => onSubmit(fields, !initialTransaction && continueEntry))
+    const saved = await run(() => onSubmit(fields, !initialTransaction && !reminderLabel && continueEntry))
     if (saved && !initialTransaction) {
       setAmount('')
       setNote('')
       setShowAmountKeyboard(true)
     }
+  }
+
+  function applyTemplate(id: string | null) {
+    const selected = templates.find((template) => template.id === id)
+    if (!selected) return
+    setType(selected.type)
+    setAmount(String(selected.amount))
+    setSelectedCategories((previous) => ({ ...previous, [selected.type]: selected.category }))
+    setNote(selected.note)
+    setIncludeInBudget(selected.type !== 'expense' || selected.includeInBudget)
   }
 
   function showKeyboard() {
@@ -132,6 +147,16 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
       />
 
       <Stack ref={scrollContainerRef} flex={1} mih={0} gap="xs" px="md" pb="md" style={{ overflowX: 'hidden', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+        {reminderLabel && <Alert color="orange" variant="light" p="xs">{reminderLabel}</Alert>}
+        {!initialTransaction && !reminderLabel && templates.length > 0 && <Select
+          size="sm"
+          aria-label="套用账单模板"
+          placeholder="套用账单模板"
+          value={null}
+          data={templates.map((template) => ({ value: template.id, label: `${template.name} · ${template.type === 'income' ? '收入' : '支出'} ${formatMoney(template.amount)}` }))}
+          disabled={busy}
+          onChange={applyTemplate}
+        />}
         <AmountInput value={amount} onActivateKeyboard={showKeyboard} />
 
         <CategoryPicker disabled={busy} categories={categories} value={category} onChange={(value) => setSelectedCategories({ ...selectedCategories, [type]: value })} />
@@ -166,7 +191,7 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
             <Divider />
             <Textarea disabled={busy} label="备注" value={note} autosize minRows={2} maxRows={3} onFocus={handleNativeFieldFocus} onBlur={handleNativeFieldBlur} onChange={(event) => setNote(event.target.value)} />
             {!initialTransaction && commonNotes.length > 0 && <Box><Text size="xs" c="dimmed" mb={4}>常用备注</Text><Group gap="xs">{commonNotes.map((item) => <Button key={item} disabled={busy} type="button" size="compact-xs" variant="light" onClick={() => setNote(item)} style={{ maxWidth: '100%' }}><Text size="xs" truncate>{item}</Text></Button>)}</Group></Box>}
-            {!initialTransaction && <Switch disabled={busy} label="保存后继续记账" checked={continueEntry} onChange={(event) => setContinueEntry(event.currentTarget.checked)} />}
+            {!initialTransaction && !reminderLabel && <Switch disabled={busy} label="保存后继续记账" checked={continueEntry} onChange={(event) => setContinueEntry(event.currentTarget.checked)} />}
           </Stack>
         </Paper>
       </Stack>

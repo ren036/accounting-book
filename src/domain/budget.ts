@@ -1,11 +1,14 @@
 import type { Transaction } from './transaction'
+import { summarizeCategoriesByPrefix, summarizeMonth } from './summary'
 import { currentMonth, getMonthEndDate } from '../lib/dates'
-import { roundMoney } from '../lib/money'
+import { fromCents, toCents } from '../lib/money'
 
 export type MonthlyBudget = {
   month: string
   amount: number
 }
+
+export type CategoryBudget = MonthlyBudget & { category: string }
 
 type BudgetProgress = {
   spent: number
@@ -14,13 +17,29 @@ type BudgetProgress = {
 }
 
 export function summarizeBudget(transactions: Transaction[], budget: MonthlyBudget): BudgetProgress {
-  const spent = summarizeDailyExpense(transactions, budget.month)
+  return summarizeBudgetSpending(summarizeMonth(transactions, budget.month).dailyExpense, budget.amount)
+}
 
+export function summarizeBudgetSpending(spent: number, budgetAmount: number): BudgetProgress {
+  const spentCents = toCents(spent)
+  const budgetCents = toCents(budgetAmount)
   return {
     spent,
-    remaining: roundMoney(budget.amount - spent),
-    percentage: budget.amount > 0 ? spent / budget.amount * 100 : 0
+    remaining: fromCents(budgetCents - spentCents),
+    percentage: budgetCents > 0 ? spentCents / budgetCents * 100 : 0
   }
+}
+
+export function summarizeCategoryBudgets(transactions: Transaction[], budgets: CategoryBudget[], month: string) {
+  const configured = budgets.filter((budget) => budget.month === month)
+  if (configured.length === 0) return []
+  const spending = new Map(summarizeCategoriesByPrefix(transactions, `${month}-`, 'expense', 'daily')
+    .map(({ category, amount }) => [category, amount]))
+
+  return configured.map((budget) => ({
+    budget,
+    ...summarizeBudgetSpending(spending.get(budget.category) ?? 0, budget.amount),
+  })).sort((a, b) => a.budget.category.localeCompare(b.budget.category, 'zh-CN'))
 }
 
 export function getBudgetPace(month: string, remaining: number, today = new Date()) {
@@ -29,19 +48,7 @@ export function getBudgetPace(month: string, remaining: number, today = new Date
   const remainingDays = month < current ? 0 : month > current ? daysInMonth : daysInMonth - today.getDate() + 1
   return {
     remainingDays,
-    dailyAllowance: remainingDays ? Math.floor(Math.max(Math.round(remaining * 100), 0) / remainingDays) / 100 : null,
+    dailyAllowance: remainingDays ? fromCents(Math.floor(Math.max(toCents(remaining), 0) / remainingDays)) : null,
     period: month < current ? 'past' as const : month > current ? 'future' as const : 'current' as const,
   }
-}
-
-function summarizeDailyExpense(transactions: Transaction[], prefix: string): number {
-  return roundMoney(transactions.reduce((total, transaction) => {
-    if (
-      transaction.type !== 'expense'
-      || transaction.includeInBudget === false
-      || !transaction.occurredAt.startsWith(prefix)
-    ) return total
-
-    return total + transaction.amount
-  }, 0))
 }

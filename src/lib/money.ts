@@ -7,7 +7,20 @@ export function formatPrivateMoney(amount: number, hidden: boolean): string {
 }
 
 export function roundMoney(amount: number): number {
-  return Math.round(amount * 100) / 100
+  return fromCents(toCents(amount))
+}
+
+export function toCents(amount: number): number {
+  return Math.round(amount * 100)
+}
+
+export function fromCents(cents: number): number {
+  return cents / 100
+}
+
+export function parsePositiveMoney(value: string): number | null {
+  const cents = toCents(Number(value))
+  return Number.isSafeInteger(cents) && cents > 0 ? fromCents(cents) : null
 }
 
 export function parseAmountExpression(expression: string): number {

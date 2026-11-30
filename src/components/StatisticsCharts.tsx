@@ -1,6 +1,6 @@
 import { Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { CategorySummary, MonthDetailSummary } from '../domain/summary'
-import { formatMoney } from '../lib/money'
+import { formatMoney, fromCents, toCents } from '../lib/money'
 import { CategoryEmoji, getCategoryVisual } from './CategoryEmoji'
 import { Box, Center, Group, Paper, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
 import { ChevronRight } from 'lucide-react'
@@ -53,7 +53,7 @@ export function CategoryChart({
   onOpenCategory: (category: string) => void
 }) {
   const data = groupSmallCategories(categories)
-  const total = data.reduce((sum, item) => sum + item.amount, 0)
+  const total = sumCategories(data)
 
   return (
     <ChartCard eyebrow={eyebrow} title={title}>
@@ -99,7 +99,11 @@ function EmptyChart() { return <Center mih={192} bg="var(--book-surface-muted)" 
 
 function groupSmallCategories(categories: CategorySummary[]): (CategorySummary & { aggregate?: true })[] {
   if (categories.length <= 6) return categories
-  return [...categories.slice(0, 5), { category: '其余分类', amount: categories.slice(5).reduce((sum, item) => sum + item.amount, 0), aggregate: true }]
+  return [...categories.slice(0, 5), { category: '其余分类', amount: sumCategories(categories.slice(5)), aggregate: true }]
+}
+
+function sumCategories(categories: CategorySummary[]): number {
+  return fromCents(categories.reduce((sum, item) => sum + toCents(item.amount), 0))
 }
 
 function compactMoney(amount: number): string { return amount >= 10000 ? `${(amount / 10000).toFixed(amount >= 100000 ? 0 : 1)}万` : amount.toFixed(0) }

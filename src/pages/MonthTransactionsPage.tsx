@@ -3,7 +3,7 @@ import { CollapsibleTransactionSearch } from '../components/CollapsibleTransacti
 import { TransactionGroups } from '../components/TransactionGroups'
 import { CategoryChart } from '../components/StatisticsCharts'
 import type { MonthlyBudget } from '../domain/budget'
-import { summarizeBudget } from '../domain/budget'
+import { summarizeBudgetSpending } from '../domain/budget'
 import { filterMonthTransactionsByType, groupMonthTransactionsByDay, summarizeCategoriesByPrefix, summarizeMonth } from '../domain/summary'
 import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import { currentMonth, shiftMonth } from '../lib/dates'
@@ -19,6 +19,7 @@ type MonthTransactionsPageProps = {
   transactions: Transaction[]
   budget?: MonthlyBudget
   budgetMonths: string[]
+  categoryBudgetCount: number
   activeType: TransactionType
   onTypeChange: (value: TransactionType) => void
   expenseScope: TransactionScope
@@ -31,7 +32,7 @@ type MonthTransactionsPageProps = {
   onCreate?: () => void
 }
 
-export function MonthTransactionsPage({ month, transactions, budget, budgetMonths, activeType, onTypeChange, expenseScope, onExpenseScopeChange, onBack, onChangeMonth, onOpen, onOpenBudget, onOpenSearch, onCreate }: MonthTransactionsPageProps) {
+export function MonthTransactionsPage({ month, transactions, budget, budgetMonths, categoryBudgetCount, activeType, onTypeChange, expenseScope, onExpenseScopeChange, onBack, onChangeMonth, onOpen, onOpenBudget, onOpenSearch, onCreate }: MonthTransactionsPageProps) {
   const [searchQuery, setSearchQuery] = usePageState(`month-search:${month}`, '')
   const selectableMonths = useMemo(() => {
     const recordedMonths = transactions
@@ -49,9 +50,8 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
   }, [month, transactions, budgetMonths])
   const daily = expenseScope === 'daily'
   const scopedTransactions = filterTransactionsByScope(transactions, expenseScope)
-  const actual = summarizeMonth(transactions, month)
-  const summary = daily ? summarizeMonth(scopedTransactions, month) : actual
-  const budgetProgress = budget ? summarizeBudget(transactions, budget) : null
+  const summary = summarizeMonth(transactions, month, expenseScope)
+  const budgetProgress = budget ? summarizeBudgetSpending(summary.dailyExpense, budget.amount) : null
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const filteredTransactions = searchTransactions(
     filterMonthTransactionsByType(scopedTransactions, month, activeType),
@@ -90,15 +90,18 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
           <SummaryMetric label={daily ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
           {daily && <SummaryMetric label="日常结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />}
-          <SummaryMetric label="实际结余" value={formatMoney(actual.balance)} color={balanceColor(actual.balance)} />
+          <SummaryMetric label="实际结余" value={formatMoney(summary.actualBalance)} color={balanceColor(summary.actualBalance)} />
         </SimpleGrid></Paper>
         <Paper p="sm">
           <Stack gap={6}>
           <Group justify="space-between" align="flex-end">
-            <Group gap="xs"><Text size="sm" c="dimmed">本月预算</Text><Text fw={700}>{budget ? formatMoney(budget.amount) : '未设置'}</Text></Group>
+            <Group gap="xs">
+              <Text size="sm" c="dimmed">{!budget && categoryBudgetCount > 0 ? '分类预算' : '本月总预算'}</Text>
+              <Text fw={700}>{budget ? formatMoney(budget.amount) : categoryBudgetCount > 0 ? `${categoryBudgetCount} 项` : '未设置'}</Text>
+            </Group>
             <Group gap="xs">
               {budgetProgress && <Text fw={700} c={budgetProgress.remaining < 0 ? 'red.6' : 'teal.7'}>{budgetProgress.percentage.toFixed(0)}%</Text>}
-              <Button size="compact-xs" variant="light" onClick={onOpenBudget}>{budget ? '管理预算' : '设置预算'}</Button>
+              <Button size="compact-xs" variant="light" onClick={onOpenBudget}>{budget || categoryBudgetCount > 0 ? '管理预算' : '设置预算'}</Button>
             </Group>
           </Group>
           {budgetProgress && (

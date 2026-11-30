@@ -1,5 +1,5 @@
-import { filterTransactionsByScope, type Transaction, type TransactionScope, type TransactionType } from './transaction'
-import { roundMoney } from '../lib/money'
+import { isDailyExpense, type Transaction, type TransactionScope, type TransactionType } from './transaction'
+import { fromCents, toCents } from '../lib/money'
 
 export type MonthSummary = {
   income: number
@@ -12,10 +12,17 @@ export type CategorySummary = {
   amount: number
 }
 
-export type MonthDetailSummary = MonthSummary & {
+type SpendingSummary = MonthSummary & {
+  totalExpense: number
+  dailyExpense: number
+  actualBalance: number
+}
+
+type TransactionTotals = { incomeCents: number; expenseCents: number; dailyExpenseCents: number }
+
+export type MonthDetailSummary = SpendingSummary & {
   month: string
   label: string
-  actualBalance: number
 }
 
 export type DailyTransactionGroup = {
@@ -24,24 +31,26 @@ export type DailyTransactionGroup = {
   transactions: Transaction[]
 }
 
-export function summarizeMonth(transactions: Transaction[], month: string): MonthSummary {
-  return summarizeByDatePrefix(transactions, month)
+export function summarizeMonth(transactions: Transaction[], month: string, scope: TransactionScope = 'all'): SpendingSummary {
+  return displayTotals(sumTransactionAmounts(transactions, ({ occurredAt }) => occurredAt.startsWith(`${month}-`)), scope)
 }
 
 export function summarizeCategoriesByPrefix(
   transactions: Transaction[],
   prefix: string,
-  type: TransactionType
+  type: TransactionType,
+  scope: TransactionScope = 'all'
 ): CategorySummary[] {
   const totals = transactions
-    .filter((transaction) => transaction.type === type && transaction.occurredAt.startsWith(prefix))
+    .filter((transaction) => transaction.type === type && transaction.occurredAt.startsWith(prefix)
+      && (scope === 'all' || type === 'income' || isDailyExpense(transaction)))
     .reduce((result, transaction) => {
-      result.set(transaction.category, (result.get(transaction.category) ?? 0) + transaction.amount)
+      result.set(transaction.category, (result.get(transaction.category) ?? 0) + toCents(transaction.amount))
       return result
     }, new Map<string, number>())
 
   return Array.from(totals)
-    .map(([category, amount]) => ({ category, amount }))
+    .map(([category, cents]) => ({ category, amount: fromCents(cents) }))
     .sort((a, b) => b.amount - a.amount)
 }
 
@@ -49,33 +58,38 @@ export function filterMonthTransactionsByType(transactions: Transaction[], month
   return transactions.filter((transaction) => transaction.type === type && transaction.occurredAt.startsWith(month))
 }
 
-export function summarizeYear(transactions: Transaction[], year: string): MonthSummary {
-  return summarizeByDatePrefix(transactions, year)
+export function summarizeYear(transactions: Transaction[], year: string, scope: TransactionScope = 'all'): SpendingSummary {
+  return displayTotals(sumTransactionAmounts(transactions, ({ occurredAt }) => occurredAt.startsWith(`${year}-`)), scope)
 }
 
 export function summarizeYearMonths(transactions: Transaction[], year: string, currentMonth?: string, scope: TransactionScope = 'all'): MonthDetailSummary[] {
   const currentYear = currentMonth?.slice(0, 4)
   const elapsedMonths = !currentYear || year < currentYear ? 12 : year === currentYear ? Number(currentMonth?.slice(5, 7)) : 0
-  const upperBoundMonth = transactions.reduce((latest, transaction) => (
-    transaction.occurredAt.startsWith(`${year}-`) ? Math.max(latest, Number(transaction.occurredAt.slice(5, 7))) : latest
-  ), elapsedMonths)
-  const scopedTransactions = filterTransactionsByScope(transactions, scope)
+  const totalsByMonth = new Map<number, TransactionTotals>()
+  let upperBoundMonth = elapsedMonths
+  for (const transaction of transactions) {
+    if (!transaction.occurredAt.startsWith(`${year}-`)) continue
+    const monthNumber = Number(transaction.occurredAt.slice(5, 7))
+    const totals = totalsByMonth.get(monthNumber) ?? emptyTotals()
+    addTransaction(totals, transaction)
+    totalsByMonth.set(monthNumber, totals)
+    upperBoundMonth = Math.max(upperBoundMonth, monthNumber)
+  }
   return Array.from({ length: upperBoundMonth }, (_item, index) => upperBoundMonth - index).map((monthNumber) => {
     const month = `${year}-${String(monthNumber).padStart(2, '0')}`
-    const actual = summarizeMonth(transactions, month)
-    const summary = scope === 'daily' ? summarizeMonth(scopedTransactions, month) : actual
     return {
-      ...summary,
+      ...displayTotals(totalsByMonth.get(monthNumber) ?? emptyTotals(), scope),
       month,
       label: `${monthNumber}月`,
-      actualBalance: actual.balance
     }
   })
 }
 
-export function getAvailableStatYears(transactions: Transaction[], currentMonth: string): string[] {
+export function getAvailableStatYears(transactions: Transaction[], currentMonth: string, budgetMonths: string[] = []): string[] {
   const currentYear = currentMonth.slice(0, 4)
-  const years = new Set([currentYear, ...transactions.map(({ occurredAt }) => occurredAt.slice(0, 4)).filter((year) => /^\d{4}$/.test(year) && year !== '0000')])
+  const dates = [...transactions.map(({ occurredAt }) => occurredAt), ...budgetMonths]
+  const recordedYears = dates.map((date) => date.slice(0, 4)).filter((year) => /^\d{4}$/.test(year) && year !== '0000')
+  const years = new Set([currentYear, ...recordedYears])
   const oldestYear = Math.min(Number(currentYear), ...Array.from(years, Number))
   for (let year = Number(currentYear); year >= oldestYear; year--) years.add(String(year).padStart(4, '0'))
   return [...years].sort().reverse()
@@ -111,19 +125,36 @@ function getTimePart(occurredAt: string): string {
   return occurredAt.match(/ (\d{2}:\d{2}:\d{2})$/)?.[1] ?? ''
 }
 
-function summarizeByDatePrefix(transactions: Transaction[], prefix: string): MonthSummary {
-  const totals = transactions.reduce(
-    (summary, transaction) => {
-      if (!transaction.occurredAt.startsWith(prefix)) return summary
+export function sumTransactionAmounts(transactions: Transaction[], matches?: (transaction: Transaction) => boolean): TransactionTotals {
+  const totals = emptyTotals()
+  for (const transaction of transactions) {
+    if (!matches || matches(transaction)) addTransaction(totals, transaction)
+  }
+  return totals
+}
 
-      summary[transaction.type] += transaction.amount
-      return summary
-    },
-    { income: 0, expense: 0 }
-  )
+function emptyTotals(): TransactionTotals {
+  return { incomeCents: 0, expenseCents: 0, dailyExpenseCents: 0 }
+}
 
+function addTransaction(totals: TransactionTotals, transaction: Transaction) {
+  const amount = toCents(transaction.amount)
+  if (transaction.type === 'income') {
+    totals.incomeCents += amount
+  } else {
+    totals.expenseCents += amount
+    if (isDailyExpense(transaction)) totals.dailyExpenseCents += amount
+  }
+}
+
+function displayTotals(totals: TransactionTotals, scope: TransactionScope): SpendingSummary {
+  const expense = scope === 'daily' ? totals.dailyExpenseCents : totals.expenseCents
   return {
-    ...totals,
-    balance: roundMoney(totals.income - totals.expense)
+    income: fromCents(totals.incomeCents),
+    expense: fromCents(expense),
+    balance: fromCents(totals.incomeCents - expense),
+    totalExpense: fromCents(totals.expenseCents),
+    dailyExpense: fromCents(totals.dailyExpenseCents),
+    actualBalance: fromCents(totals.incomeCents - totals.expenseCents),
   }
 }

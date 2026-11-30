@@ -28,12 +28,17 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
   const [filterOpen, setFilterOpen] = useState(false)
   const [draft, setDraft] = useState(filters)
   const draftError = validateSearchFilters(draft)
-  const availableYears = useMemo(() => [...new Set([currentYear(), ...transactions.map((item) => item.occurredAt.slice(0, 4))])].sort().reverse(), [transactions])
+  const availableYears = useMemo(() => {
+    const years = new Set([currentYear(), ...transactions.map((item) => item.occurredAt.slice(0, 4))])
+    if (filters.year !== 'all') years.add(filters.year)
+    return [...years].sort().reverse()
+  }, [transactions, filters.year])
+  const appliedCategory = draft.type === filters.type ? filters.category : ''
   const categories = useMemo(() => {
     const defaults = draft.type === 'income' ? incomeCategories : draft.type === 'expense' ? expenseCategories : [...expenseCategories, ...incomeCategories]
     const recorded = transactions.filter((item) => draft.type === 'all' || item.type === draft.type).map((item) => item.category)
-    return [...new Set([...defaults, ...recorded])]
-  }, [transactions, draft.type])
+    return [...new Set([...defaults, ...recorded, appliedCategory].filter(Boolean))]
+  }, [transactions, draft.type, appliedCategory])
   const results = useMemo(() => filterSearchTransactions(transactions, query, filters), [transactions, query, filters])
   const groups = useMemo(() => groupTransactionsByDay(results).map((group) => ({ ...group, label: filters.year === 'all' ? `${group.date.slice(0, 4)}年${group.label}` : group.label })), [results, filters.year])
   const summary = useMemo(() => summarizeSearchResults(results), [results])

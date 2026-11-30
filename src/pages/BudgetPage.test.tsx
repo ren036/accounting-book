@@ -12,7 +12,10 @@ vi.mock('../lib/db', () => ({ inheritPreviousBudget: vi.fn().mockResolvedValue(u
 vi.mock('../ui/feedback', () => ({ showMessage: vi.fn(), confirmAction: vi.fn() }))
 let root: Root
 let container: HTMLDivElement
-const onChanged = vi.fn().mockResolvedValue(undefined)
+const mutateLedger = vi.fn(async (write: () => Promise<void>, onCommitted?: () => void) => {
+  await write()
+  onCommitted?.()
+})
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -29,9 +32,9 @@ async function render(budgets: MonthlyBudget[]) {
 
 function BudgetHarness({ budgets }: { budgets: MonthlyBudget[] }) {
   const [month, setMonth] = usePageState('budget-month', '2026-11')
-  return <BudgetPage transactions={[]} budgets={budgets} month={month} onMonthChange={setMonth} onChanged={onChanged} onOpenMonth={() => {}} />
+  return <BudgetPage transactions={[]} budgets={budgets} categoryBudgets={[]} month={month} onMonthChange={setMonth} mutateLedger={mutateLedger} onOpenMonth={() => {}} onOpenCategory={() => {}} />
 }
-function inheritButton() { return [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '沿用上月预算') }
+function inheritButton() { return [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '沿用上月总预算') }
 
 describe('budget inheritance UI', () => {
   it('inherits only on a click, refreshes the budget, and shows the current daily allowance', async () => {
@@ -39,7 +42,7 @@ describe('budget inheritance UI', () => {
     expect(inheritPreviousBudget).not.toHaveBeenCalled()
     await act(async () => { inheritButton()!.click() })
     expect(inheritPreviousBudget).toHaveBeenCalledWith('2026-11')
-    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(mutateLedger).toHaveBeenCalledTimes(1)
     await render([{ month: '2026-10', amount: 300 }, { month: '2026-11', amount: 300 }])
     expect(inheritButton()).toBeUndefined()
     expect(container.textContent).toContain('剩余天数11 天')
@@ -68,6 +71,6 @@ describe('budget inheritance UI', () => {
     })
     expect(amount.value).toBe('')
     expect(inheritButton()).toBeUndefined()
-    expect(container.textContent).toContain('上月未设置预算')
+    expect(container.textContent).toContain('上月未设置总预算')
   })
 })

@@ -30,8 +30,12 @@ export function getTransactionNoteDisplay(note: string): string | null {
 
 export function filterTransactionsByScope(transactions: Transaction[], scope: TransactionScope): Transaction[] {
   return scope === 'daily'
-    ? transactions.filter((transaction) => transaction.type !== 'expense' || transaction.includeInBudget !== false)
+    ? transactions.filter((transaction) => transaction.type === 'income' || isDailyExpense(transaction))
     : transactions
+}
+
+export function isDailyExpense(transaction: Transaction): boolean {
+  return transaction.type === 'expense' && transaction.includeInBudget !== false
 }
 
 export function filterTransactionsByYear(transactions: Transaction[], year: string): Transaction[] {

@@ -1,26 +1,22 @@
-import { useMemo, useRef, useState } from 'react'
-import { ActionIcon, Badge, Box, Button, Drawer, Group, Paper, Progress, SegmentedControl, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core'
+import { useMemo, useState } from 'react'
+import { ActionIcon, Badge, Box, Button, Group, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core'
 import { CheckCircle2, Landmark, Pencil, Plus, Target, Trash2 } from 'lucide-react'
+import type { LedgerMutation } from '../context/AppDataContext'
+import { usePageState } from '../context/PageStateContext'
 import {
-  getBucketBalance,
-  getGoalProgress,
-  getSuggestedMonthlyDeposit,
-  getTotalSavings,
-  summarizeDisposable,
-  summarizeRecentSavingsMonths,
-  type SavingsBucket,
-  type SavingsBucketStatus,
-  type SavingsMovement,
-  type SavingsMovementType
+  getBucketBalance, getGoalProgress, getSuggestedMonthlyDeposit, getTotalSavings, summarizeDisposable, summarizeRecentSavingsMonths,
+  type SavingsBucket, type SavingsMovement, type SavingsMovementType,
 } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
-import { combineDateWithTime, currentMonth, formatLocalDateTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { useAsyncAction } from '../hooks/useAsyncAction'
-import { deleteSavingsMovement, saveSavingsBucket, saveSavingsMovement } from '../lib/db'
-import { formatMoney, formatPrivateMoney, roundMoney } from '../lib/money'
-import { confirmAction, showMessage } from '../ui/feedback'
+import { currentMonth } from '../lib/dates'
+import { deleteSavingsMovement } from '../lib/db'
+import { formatMoney, formatPrivateMoney, fromCents, toCents } from '../lib/money'
 import { EmptyState } from '../ui/display'
-import { usePageState } from '../context/PageStateContext'
+import { confirmAction, showMessage } from '../ui/feedback'
+import { SavingsBalanceEditor } from './savings/SavingsBalanceEditor'
+import { SavingsGoalEditor } from './savings/SavingsGoalEditor'
+import { SavingsMovementEditor } from './savings/SavingsMovementEditor'
 
 type SavingsPageProps = {
   transactions: Transaction[]
@@ -28,34 +24,17 @@ type SavingsPageProps = {
   movements: SavingsMovement[]
   openingDisposableBalance: number
   amountsHidden: boolean
-  onChanged: () => Promise<void>
+  mutateLedger: LedgerMutation
   onCalibrateBalance: (value: number) => Promise<void>
 }
 
-type MovementEditor = {
-  draftId: string
-  bucket: SavingsBucket
-  movement: SavingsMovement | null
-  type: SavingsMovementType
-}
+type SavingsEditor =
+  | { kind: 'goal'; goal: SavingsBucket | null }
+  | { kind: 'movement'; bucket: SavingsBucket; type: SavingsMovementType; movement?: SavingsMovement }
+  | { kind: 'balance' }
 
-export function SavingsPage({ transactions, buckets, movements, openingDisposableBalance, amountsHidden, onChanged, onCalibrateBalance }: SavingsPageProps) {
-  const [goalEditorOpen, setGoalEditorOpen] = useState(false)
-  const [editingGoal, setEditingGoal] = useState<SavingsBucket | null>(null)
-  const goalDraftId = useRef('')
-  const [openingEditorOpen, setOpeningEditorOpen] = useState(false)
-  const [movementEditor, setMovementEditor] = useState<MovementEditor | null>(null)
-  const [goalName, setGoalName] = useState('')
-  const [goalAmount, setGoalAmount] = useState('')
-  const [goalDate, setGoalDate] = useState('')
-  const [goalStatus, setGoalStatus] = useState<SavingsBucketStatus>('active')
-  const [openingAmount, setOpeningAmount] = useState(String(openingDisposableBalance))
-  const [movementAmount, setMovementAmount] = useState('')
-  const [movementDate, setMovementDate] = useState(todayInputValue())
-  const [movementNote, setMovementNote] = useState('')
-  const today = todayInputValue()
-  const originalMovementDate = movementEditor?.movement?.occurredAt.slice(0, 10) ?? ''
-  const maxMovementDate = originalMovementDate > today ? originalMovementDate : today
+export function SavingsPage({ transactions, buckets, movements, openingDisposableBalance, amountsHidden, mutateLedger, onCalibrateBalance }: SavingsPageProps) {
+  const [editor, setEditor] = useState<SavingsEditor | null>(null)
   const { busy, run } = useAsyncAction()
   const [visibleMovementCount, setVisibleMovementCount] = usePageState('savings-list-count', 100)
 
@@ -70,126 +49,22 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
   const sortedMovements = [...movements].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
   const monthlyTrend = summarizeRecentSavingsMonths(movements, currentMonth())
 
-  function openMovementEditor(bucket: SavingsBucket, type: SavingsMovementType, movement: SavingsMovement | null = null) {
-    setMovementEditor({ draftId: movement?.id ?? crypto.randomUUID(), bucket, type: movement?.type ?? type, movement })
-    setMovementAmount(movement ? String(movement.amount) : '')
-    setMovementDate(movement?.occurredAt.slice(0, 10) ?? todayInputValue())
-    setMovementNote(movement?.note ?? '')
-  }
-
-  function openCreateGoal() {
-    goalDraftId.current = crypto.randomUUID()
-    setEditingGoal(null)
-    setGoalName('')
-    setGoalAmount('')
-    setGoalDate('')
-    setGoalStatus('active')
-    setGoalEditorOpen(true)
-  }
-
-  function openEditGoal(goal: SavingsBucket) {
-    setEditingGoal(goal)
-    setGoalName(goal.name)
-    setGoalAmount(String(goal.targetAmount ?? ''))
-    setGoalDate(goal.targetDate ?? '')
-    setGoalStatus(goal.status)
-    setGoalEditorOpen(true)
-  }
-
-  async function handleSaveGoal(event: React.FormEvent) {
-    event.preventDefault()
-    const name = goalName.trim()
-    const targetAmount = positiveAmount(Number(goalAmount))
-    if (!name) return showMessage('请输入专项资金名称')
-    if (targetAmount === null) return showMessage('请输入大于 0 的目标金额')
-
-    const status = editingGoal ? goalStatus : 'active'
-    const balance = editingGoal ? getBucketBalance(movements, editingGoal.id) : 0
-    if (editingGoal?.status === 'active' && status === 'used') {
-      const confirmed = await confirmAction({
-        message: `标记为已使用后，${formatPrivateMoney(balance, amountsHidden)} 将从储蓄总额移除，不生成账单，也不会退回可支配。确定继续吗？`,
-        confirmLabel: '确认使用',
-        cancelLabel: '取消',
-      })
-      if (!confirmed) return
-    }
-    if (editingGoal?.status === 'active' && status === 'cancelled') {
-      const confirmed = await confirmAction({
-        message: balance > 0
-          ? `取消后，剩余 ${formatPrivateMoney(balance, amountsHidden)} 将自动退回当前可支配。确定继续吗？`
-          : '确定取消这个专项资金吗？',
-        confirmLabel: '确认取消',
-        cancelLabel: '返回',
-        destructive: true,
-      })
-      if (!confirmed) return
-    }
-
-    const bucket: SavingsBucket = {
-      id: editingGoal?.id ?? goalDraftId.current,
-      kind: 'goal',
-      name,
-      targetAmount,
-      targetDate: goalDate || null,
-      createdAt: editingGoal?.createdAt ?? formatLocalDateTime(),
-      status
-    }
-    await saveSavingsBucket(bucket)
-    await onChanged()
-    setGoalName('')
-    setGoalAmount('')
-    setGoalDate('')
-    setGoalStatus('active')
-    setEditingGoal(null)
-    setGoalEditorOpen(false)
-    showMessage(editingGoal ? '专项资金已更新' : '专项资金已创建')
-  }
-
-  async function handleSaveOpening(event: React.FormEvent) {
-    event.preventDefault()
-    const value = Number(openingAmount)
-    if (!openingAmount.trim() || !Number.isFinite(value)) return showMessage('请输入正确的当前金额')
-    await onCalibrateBalance(roundMoney(value))
-    setOpeningEditorOpen(false)
-    showMessage('当前可支配金额已校准')
-  }
-
-  async function handleSaveMovement(event: React.FormEvent) {
-    event.preventDefault()
-    if (!movementEditor) return
-    const amount = positiveAmount(Number(movementAmount))
-    if (amount === null) return showMessage('请输入大于 0 的金额')
-
-    if (!isSupportedOccurredAt(movementDate) || movementDate > maxMovementDate) return showMessage('请选择有效日期')
-
-    await saveSavingsMovement({
-      id: movementEditor.draftId,
-      bucketId: movementEditor.bucket.id,
-      type: movementEditor.type,
-      amount,
-      occurredAt: combineDateWithTime(movementDate, movementEditor.movement?.occurredAt),
-      note: movementNote.trim()
-    })
-    await onChanged()
-    setMovementEditor(null)
-    showMessage(movementEditor.movement ? '储蓄记录已更新' : '储蓄记录已保存')
+  function openMovementEditor(bucket: SavingsBucket, type: SavingsMovementType, movement?: SavingsMovement) {
+    setEditor({ kind: 'movement', bucket, type, movement })
   }
 
   async function handleDeleteMovement(movement: SavingsMovement) {
     const confirmed = await confirmAction({ message: '确定删除这条储蓄记录吗？', confirmLabel: '删除', cancelLabel: '取消', destructive: true })
     if (!confirmed) return
-    await deleteSavingsMovement(movement.id)
-    await onChanged()
-    showMessage('储蓄记录已删除')
+    await mutateLedger(() => deleteSavingsMovement(movement.id), () => showMessage('储蓄记录已删除'))
   }
+
+  const closeEditor = () => setEditor(null)
 
   return (
     <Stack gap="md" pb="md">
       <SimpleGrid cols={2} spacing="md">
-        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => {
-            setOpeningAmount(String(disposable.balance))
-            setOpeningEditorOpen(true)
-          }}>
+        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => setEditor({ kind: 'balance' })}>
           <Text size="sm" c="dimmed">当前可支配</Text>
           <Text mt="xs" fz="xl" fw={700} c={disposable.balance < 0 ? 'red.6' : 'teal.7'}>{formatPrivateMoney(disposable.balance, amountsHidden)}</Text>
           <Text mt="xs" size="xs" c="dimmed">包含历月结转 · 点击校准金额</Text>
@@ -213,11 +88,11 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
 
       <Group justify="space-between" px={4}>
         <Group gap="xs"><Text fw={700}>专项资金</Text><Text size="xs" c="dimmed">{goals.length} 项</Text></Group>
-        <ActionIcon color="ink" variant="subtle" aria-label="创建专项资金" onClick={openCreateGoal}><Plus size={16} strokeWidth={3} /></ActionIcon>
+        <ActionIcon color="ink" variant="subtle" aria-label="创建专项资金" onClick={() => setEditor({ kind: 'goal', goal: null })}><Plus size={16} strokeWidth={3} /></ActionIcon>
       </Group>
 
       {goals.length === 0 ? (
-        <Paper component="button" type="button" p="lg" w="100%" ta="center" c="dimmed" withBorder style={{ borderStyle: 'dashed' }} onClick={openCreateGoal}>
+        <Paper component="button" type="button" p="lg" w="100%" ta="center" c="dimmed" withBorder style={{ borderStyle: 'dashed' }} onClick={() => setEditor({ kind: 'goal', goal: null })}>
           创建一个目标，分多次慢慢存够
         </Paper>
       ) : goals.map((goal) => (
@@ -227,7 +102,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
           balance={getBucketBalance(movements, goal.id)}
           onDeposit={() => openMovementEditor(goal, 'deposit')}
           onWithdraw={() => openMovementEditor(goal, 'withdrawal')}
-          onEdit={() => openEditGoal(goal)}
+          onEdit={() => setEditor({ kind: 'goal', goal })}
           amountsHidden={amountsHidden}
         />
       ))}
@@ -264,40 +139,21 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
         </Stack>
       )}
 
-      <Drawer opened={goalEditorOpen} onClose={() => { if (!busy) setGoalEditorOpen(false) }} closeOnEscape={!busy} closeOnClickOutside={!busy} title={editingGoal ? '编辑专项资金' : '创建专项资金'}>
-        <Stack component="form" gap="md" pb="env(safe-area-inset-bottom)" onSubmit={(event) => { event.preventDefault(); void run(() => handleSaveGoal(event)) }}>
-          <TextInput label="想为什么事情存钱" value={goalName} maxLength={30} placeholder="例如：买电脑" onChange={(event) => setGoalName(event.target.value)} />
-          <TextInput label="目标金额" type="number" inputMode="decimal" min="0.01" step="0.01" value={goalAmount} placeholder="请输入目标金额" onChange={(event) => setGoalAmount(event.target.value)} />
-          <TextInput label="目标日期（选填）" type="date" value={goalDate} onChange={(event) => setGoalDate(event.target.value)} />
-          {editingGoal?.status === 'active' && <SegmentedControl fullWidth value={goalStatus} data={[{ value: 'active', label: '存钱中' }, { value: 'used', label: '已使用' }, { value: 'cancelled', label: '已取消' }]} onChange={(value) => setGoalStatus(value as SavingsBucketStatus)} />}
-          {editingGoal && editingGoal.status !== 'active' && <Box p="sm" bg="var(--book-surface-muted)" style={{ borderRadius: 14 }}><Text size="sm" fw={700}>状态：{editingGoal.status === 'used' ? '已使用' : '已取消'}</Text><Text size="xs" c="dimmed">已结束的专项不能再次存取或修改状态</Text></Box>}
-          <Button type="submit" loading={busy}>{editingGoal ? '保存修改' : '创建'}</Button>
-        </Stack>
-      </Drawer>
-
-      <Drawer opened={openingEditorOpen} onClose={() => { if (!busy) setOpeningEditorOpen(false) }} closeOnEscape={!busy} closeOnClickOutside={!busy} title="校准当前可支配金额">
-        <Stack component="form" gap="md" pb="env(safe-area-inset-bottom)" onSubmit={(event) => { event.preventDefault(); void run(() => handleSaveOpening(event)) }}>
-          <Text size="sm" c="dimmed">直接填写你现在实际可以自由支配的钱。系统会自动抵消历史账单的影响，之后继续随收支和储蓄变化。</Text>
-          <TextInput label="当前实际金额" type="number" inputMode="decimal" step="0.01" value={openingAmount} onChange={(event) => setOpeningAmount(event.target.value)} />
-          <Button type="submit" loading={busy}>确认校准</Button>
-        </Stack>
-      </Drawer>
-
-      <Drawer opened={movementEditor !== null} onClose={() => { if (!busy) setMovementEditor(null) }} closeOnEscape={!busy} closeOnClickOutside={!busy} title={movementEditor?.movement ? '编辑记录' : movementEditor?.type === 'deposit' ? `存入「${movementEditor?.bucket.name}」` : `从「${movementEditor?.bucket.name}」取出`}>
-        {movementEditor && (
-          <Stack component="form" gap="md" pb="env(safe-area-inset-bottom)" onSubmit={(event) => { event.preventDefault(); void run(() => handleSaveMovement(event)) }}>
-            <SegmentedControl fullWidth data={[{ label: '存入', value: 'deposit' }, { label: '取出', value: 'withdrawal' }]}
-              value={movementEditor.type}
-              onChange={(value) => setMovementEditor({ ...movementEditor, type: value as SavingsMovementType })}
-            />
-            <TextInput label="金额" autoFocus type="number" inputMode="decimal" min="0.01" step="0.01" value={movementAmount} onChange={(event) => setMovementAmount(event.target.value)} />
-            <TextInput label="日期" type="date" max={maxMovementDate} value={movementDate} onChange={(event) => setMovementDate(event.target.value)} />
-            <TextInput label="备注（选填）" value={movementNote} maxLength={100} onChange={(event) => setMovementNote(event.target.value)} />
-            <Button type="submit" loading={busy}>保存</Button>
-          </Stack>
-        )}
-      </Drawer>
-
+      {editor?.kind === 'goal' && <SavingsGoalEditor
+        goal={editor.goal}
+        balance={editor.goal ? getBucketBalance(movements, editor.goal.id) : 0}
+        amountsHidden={amountsHidden}
+        mutateLedger={mutateLedger}
+        onClose={closeEditor}
+      />}
+      {editor?.kind === 'movement' && <SavingsMovementEditor
+        bucket={editor.bucket}
+        movement={editor.movement}
+        initialType={editor.type}
+        mutateLedger={mutateLedger}
+        onClose={closeEditor}
+      />}
+      {editor?.kind === 'balance' && <SavingsBalanceEditor currentBalance={disposable.balance} onCalibrate={onCalibrateBalance} onClose={closeEditor} />}
     </Stack>
   )
 }
@@ -320,7 +176,7 @@ function BucketCard({ bucket, balance, onDeposit, onWithdraw, onEdit, amountsHid
         </Group>
         <Text fz="xl" fw={700}>{formatPrivateMoney(balance, amountsHidden)}{bucket.targetAmount && <Text component="span" size="sm" c="dimmed"> / {formatPrivateMoney(bucket.targetAmount, amountsHidden)}</Text>}</Text>
         {bucket.targetAmount && <Progress value={Math.min(progress, 100)} size="sm" />}
-        {bucket.targetAmount && !targetReached && bucket.status === 'active' && <Text size="xs" c="dimmed">还需 {formatPrivateMoney(Math.max(bucket.targetAmount - balance, 0), amountsHidden)} · 已完成 {progress.toFixed(0)}%</Text>}
+        {bucket.targetAmount && !targetReached && bucket.status === 'active' && <Text size="xs" c="dimmed">还需 {formatPrivateMoney(fromCents(toCents(bucket.targetAmount) - toCents(balance)), amountsHidden)} · 已完成 {progress.toFixed(0)}%</Text>}
         {bucket.status === 'used' && <Text size="xs" c="dimmed">该金额已使用，并已从储蓄总额移除</Text>}
         {bucket.status === 'cancelled' && <Text size="xs" c="dimmed">专项已取消，剩余金额已退回可支配</Text>}
         {suggestedMonthlyDeposit !== null && !targetReached && <Box p="sm" bg="var(--mantine-color-ink-light)" c="var(--mantine-color-ink-light-color)" style={{ borderRadius: 14 }}><Text size="xs">按目标日期，建议每月存 {formatPrivateMoney(suggestedMonthlyDeposit, amountsHidden)}</Text></Box>}
@@ -352,9 +208,4 @@ function SavingsTrend({ movements, amountsHidden }: { movements: ReturnType<type
       </Stack>
     </Paper>
   )
-}
-
-function positiveAmount(value: number): number | null {
-  const cents = Math.round(value * 100)
-  return Number.isSafeInteger(cents) && cents > 0 ? cents / 100 : null
 }
