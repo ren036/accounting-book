@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ActionIcon, Box, Button, Drawer, Group, NativeSelect, NumberInput, Paper, Progress, SimpleGrid, Stack, Text, Title } from '@mantine/core'
-import { ArrowRight, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ActionIcon, Box, Button, Drawer, Group, NativeSelect, NumberInput, Paper, Progress, SimpleGrid, Stack, Text } from '@mantine/core'
+import { ArrowRight, ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { usePageState } from '../../context/PageStateContext'
 import type { LedgerMutation } from '../../context/AppDataContext'
 import { summarizeCategoryBudgets, type CategoryBudget } from '../../domain/budget'
 import { expenseCategories } from '../../domain/categories'
@@ -19,7 +20,25 @@ type CategoryBudgetsSectionProps = {
   onOpenCategory: (month: string, category: string) => void
 }
 
-export function CategoryBudgetsSection({ month, transactions, budgets, mutateLedger, onOpenCategory }: CategoryBudgetsSectionProps) {
+export function CategoryBudgetsSection(props: CategoryBudgetsSectionProps) {
+  const [expanded, setExpanded] = usePageState(`category-budgets-open:${props.month}`, false)
+  const count = props.budgets.filter((budget) => budget.month === props.month).length
+  return <Stack component="section" gap="xs" aria-label="分类预算">
+    <Paper component="button" type="button" p="md" c="inherit" aria-expanded={expanded} aria-controls="category-budgets"
+      aria-label="分类预算" onClick={() => setExpanded(!expanded)}>
+      <Group gap="xs">
+        <Text fw={700}>分类预算</Text>
+        <Text ml="auto" size="sm" c="dimmed">{count ? `${count} 项` : '未设置'}</Text>
+        {expanded ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+      </Group>
+    </Paper>
+    <div id="category-budgets" hidden={!expanded}>
+      {expanded && <CategoryBudgetList {...props} />}
+    </div>
+  </Stack>
+}
+
+function CategoryBudgetList({ month, transactions, budgets, mutateLedger, onOpenCategory }: CategoryBudgetsSectionProps) {
   const [editor, setEditor] = useState<{ budget: CategoryBudget | null } | null>(null)
   const { busy, run } = useAsyncAction()
   const rows = summarizeCategoryBudgets(transactions, budgets, month)
@@ -32,12 +51,11 @@ export function CategoryBudgetsSection({ month, transactions, budgets, mutateLed
     if (confirmed) await mutateLedger(() => deleteCategoryBudget(budget.month, budget.category), () => showMessage('分类预算已清除'))
   }
 
-  return <Stack component="section" gap="xs" aria-labelledby="category-budgets-heading">
+  return <Stack gap="xs">
     <Group justify="space-between" gap="xs" wrap="nowrap">
-      <Title id="category-budgets-heading" order={3} size="h5">分类预算</Title>
+      <Text size="xs" c="dimmed">仅统计本月日常消费</Text>
       <Button size="compact-sm" variant="light" disabled={busy || availableCategories.length === 0} leftSection={<Plus size={15} aria-hidden />} onClick={() => setEditor({ budget: null })}>新增分类预算</Button>
     </Group>
-    <Text size="xs" c="dimmed">只统计本月对应分类的日常消费。</Text>
     {rows.map(({ budget, spent, remaining, percentage }) => {
       const exceeded = remaining < 0
       const { category } = budget

@@ -1,19 +1,17 @@
 import { useRef, useState } from 'react'
 import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
-import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
-import { searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
+import type { Transaction, TransactionScope, TransactionType } from '../domain/transaction'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudgetSpending } from '../domain/budget'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
-import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, Repeat2, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, Repeat2, RotateCcw, Search } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
-import { EmptyState, balanceColor } from '../ui/display'
+import { balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 import { ImageCropModal } from '../components/ImageCropModal'
-import { usePageState } from '../context/PageStateContext'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 type DashboardPageProps = {
   transactions: Transaction[]
@@ -36,7 +34,6 @@ type DashboardPageProps = {
 }
 
 export function DashboardPage({ transactions, budgets, categoryBudgetCount, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, dueBillCount, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onOpenTemplates, onBalanceCardBackgroundChange }: DashboardPageProps) {
-  const [searchQuery, setSearchQuery] = usePageState('dashboard-search', '')
   const { busy, run } = useAsyncAction()
   const backgroundInputRef = useRef<HTMLInputElement | null>(null)
   const balanceCardRef = useRef<HTMLDivElement | null>(null)
@@ -49,11 +46,10 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
   const dailyExpense = summary.dailyExpense
   const budget = budgets.find((item) => item.month === month)
   const budgetProgress = budget ? summarizeBudgetSpending(dailyExpense, budget.amount) : null
-  const groups = groupMonthTransactionsByDay(searchTransactions(transactions, searchQuery), month)
-  const hasSearchQuery = searchQuery.trim().length > 0
+  const groups = groupMonthTransactionsByDay(transactions, month)
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const budgetExceeded = Boolean(budgetProgress && budgetProgress.percentage > 100)
-  const transactionCount = transactions.filter((transaction) => transaction.occurredAt.startsWith(month)).length
+  const transactionCount = groups.reduce((count, group) => count + group.transactions.length, 0)
 
   async function handleBackgroundFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -185,29 +181,23 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
           )}
           </Stack>
         </Box>
-        <Button variant="light" color={dueBillCount ? 'orange' : 'gray'} size="compact-md" leftSection={<Repeat2 size={16} aria-hidden />} onClick={onOpenTemplates}>
-          账单模板{dueBillCount > 0 && ` · ${dueBillCount} 项待确认`}
-        </Button>
+        {dueBillCount > 0 && <Button variant="light" color="orange" size="compact-md" leftSection={<Repeat2 size={16} aria-hidden />} onClick={onOpenTemplates}>
+          周期账单 · {dueBillCount} 项待确认
+        </Button>}
       </>}>
-        <CollapsibleTransactionSearch value={searchQuery} onChange={setSearchQuery}>
-          <Group gap="xs" align="baseline" px='xs' wrap="nowrap">
-            <Title order={3} size="h5">{`${Number(month.slice(5))}月流水`}</Title>
-            <Text size="xs" c="dimmed">{hasSearchQuery ? `${groups.reduce((count, group) => count + group.transactions.length, 0)} 条结果` : `${transactionCount} 笔`}</Text>
-            <Button ml="auto" variant="subtle" color="gray" size="compact-xs" aria-label="筛选全部账单" onClick={onOpenSearch}>筛选</Button>
-          </Group>
-        </CollapsibleTransactionSearch>
+        <Group gap="xs" px="xs" wrap="nowrap">
+          <Title order={3} size="h5">{Number(month.slice(5))}月流水</Title>
+          <Text size="xs" c="dimmed">{transactionCount} 笔</Text>
+          <Button ml="auto" variant="subtle" color="gray" size="sm" leftSection={<Search size={16} aria-hidden />} onClick={onOpenSearch}>搜索</Button>
+        </Group>
         {groups.length === 0 ? (
-          hasSearchQuery ? (
-            <EmptyState>没有找到匹配的账单</EmptyState>
-          ) : (
-            <Group py="lg" px='xs' justify="space-between" gap="md" wrap="nowrap">
-              <Box>
-                <Text size="sm" fw={650}>本月暂无流水</Text>
-                <Text mt={2} size="xs" c="dimmed">记下的收支会出现在这里</Text>
-              </Box>
-              <Button flex="0 0 auto" px={0} size="compact-sm" variant="transparent" rightSection={<ArrowRight size={14} />} onClick={onCreate}>记一笔</Button>
-            </Group>
-          )
+          <Group py="lg" px="xs" justify="space-between" gap="md" wrap="nowrap">
+            <Box>
+              <Text size="sm" fw={650}>本月暂无流水</Text>
+              <Text mt={2} size="xs" c="dimmed">记下的收支会出现在这里</Text>
+            </Box>
+            <Button flex="0 0 auto" px={0} size="compact-sm" variant="transparent" rightSection={<ArrowRight size={14} />} onClick={onCreate}>记一笔</Button>
+          </Group>
         ) : (
           <TransactionGroups groups={groups} onOpen={onOpen} />
         )}

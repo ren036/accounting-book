@@ -151,7 +151,7 @@ export function summarizeRecentSavingsMonths(movements: SavingsMovement[], throu
   })
 }
 
-export function getSuggestedMonthlyDeposit(bucket: SavingsBucket, balance: number, today = new Date()): number | null {
+export function getSuggestedMonthlyDeposit(bucket: Pick<SavingsBucket, 'kind' | 'status' | 'targetAmount' | 'targetDate'>, balance: number, today = new Date()): number | null {
   if (bucket.kind !== 'goal' || bucket.status !== 'active' || !bucket.targetAmount || !bucket.targetDate) return null
   const remainingCents = Math.max(toCents(bucket.targetAmount) - toCents(balance), 0)
   if (remainingCents === 0) return 0

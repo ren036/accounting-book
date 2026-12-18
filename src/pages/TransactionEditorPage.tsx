@@ -13,10 +13,10 @@ type TransactionEditorPageProps = {
   initialDate?: string
   initialPreset?: TemplateFields
   templates?: BillTemplate[]
+  onOpenTemplates?: (date: string) => void
   reminderLabel?: string
   onCancel: () => void
   onSubmit: (fields: EditableTransactionFields, continueEntry?: boolean) => Promise<void>
-  recentTransactions?: Transaction[]
 }
 
 export function TransactionEditorPage({
@@ -28,10 +28,10 @@ export function TransactionEditorPage({
   initialDate,
   initialPreset,
   templates,
+  onOpenTemplates,
   reminderLabel,
   onCancel,
   onSubmit,
-  recentTransactions,
 }: TransactionEditorPageProps) {
   const [saving, setSaving] = useState(false)
   return (
@@ -49,10 +49,10 @@ export function TransactionEditorPage({
         initialDate={initialDate}
         initialPreset={initialPreset}
         templates={templates}
+        onOpenTemplates={onOpenTemplates}
         reminderLabel={reminderLabel}
         onSubmit={onSubmit}
         onSubmittingChange={setSaving}
-        recentTransactions={recentTransactions}
       />
     </Flex>
   )

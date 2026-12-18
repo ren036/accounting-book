@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Box, Button, Divider, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
-import { HardDrive, Moon, Sun } from 'lucide-react'
+import { HardDrive, Moon, Sun, Trash2 } from 'lucide-react'
 import type { Transaction } from '../domain/transaction'
 import { serializeBackup, type BackupData } from '../lib/backup'
 import { createBackupFileName } from '../lib/backupFileName'
@@ -252,21 +252,23 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
           预览导入
         </Button>
 
-        <Button color="red" variant="light" type="button" disabled={busy} onClick={() => void run(handleClearAll)}>
-          清空全部数据
-        </Button>
-
         {message && <Alert color="blue">{message}</Alert>}
         {importLinks && <Group gap="xs">
           {importLinks.transactions && <Button variant="light" size="compact-sm" onClick={onOpenTransactions}>查看账单</Button>}
           {importLinks.savings && <Button variant="light" size="compact-sm" onClick={onOpenSavings}>查看储蓄</Button>}
         </Group>}
-
-        <Text ta="center" size="xs" c="dimmed">
-          版本 v{__APP_VERSION__} · 更新于 {versionUpdatedAt}
-        </Text>
         </Stack>
       </Paper>
+      <Paper component="section" aria-labelledby="danger-heading" mt="lg" p="lg" withBorder style={{ borderColor: 'var(--mantine-color-red-outline)' }}>
+        <Title id="danger-heading" order={3} size="h5" c="red">危险操作</Title>
+        <Text mt={4} mb="md" size="sm" c="dimmed">清空后无法撤销。建议先导出备份。备份不包含预算、模板和周期提醒。</Text>
+        <Button color="red" variant="light" type="button" fullWidth leftSection={<Trash2 size={16} aria-hidden />} disabled={busy} onClick={() => void run(handleClearAll)}>
+          清空全部数据
+        </Button>
+      </Paper>
+      <Text mt="md" ta="center" size="xs" c="dimmed">
+        版本 v{__APP_VERSION__} · 更新于 {versionUpdatedAt}
+      </Text>
       <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title={preview?.kind === 'csv' ? 'CSV 导入预览' : '确认导入内容'} centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
         {preview?.kind === 'csv' && <CsvImportPreview rows={pendingCsvRows} skipped={preview.transactions.length - pendingCsvRows.length} busy={busy} onConfirm={() => void run(confirmImport)} />}
         {preview?.kind === 'backup' && <Stack>

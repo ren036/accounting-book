@@ -4,7 +4,7 @@ import { CheckCircle2, Landmark, Pencil, Plus, Target, Trash2 } from 'lucide-rea
 import type { LedgerMutation } from '../context/AppDataContext'
 import { usePageState } from '../context/PageStateContext'
 import {
-  getBucketBalance, getGoalProgress, getSuggestedMonthlyDeposit, getTotalSavings, summarizeDisposable, summarizeRecentSavingsMonths,
+  getBucketBalance, getGoalProgress, getTotalSavings, summarizeDisposable, summarizeRecentSavingsMonths,
   type SavingsBucket, type SavingsMovement, type SavingsMovementType,
 } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
@@ -86,16 +86,15 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
         />
       )}
 
-      <Group justify="space-between" px={4}>
-        <Group gap="xs"><Text fw={700}>专项资金</Text><Text size="xs" c="dimmed">{goals.length} 项</Text></Group>
-        <ActionIcon color="ink" variant="subtle" aria-label="创建专项资金" onClick={() => setEditor({ kind: 'goal', goal: null })}><Plus size={16} strokeWidth={3} /></ActionIcon>
-      </Group>
-
       {goals.length === 0 ? (
-        <Paper component="button" type="button" p="lg" w="100%" ta="center" c="dimmed" withBorder style={{ borderStyle: 'dashed' }} onClick={() => setEditor({ kind: 'goal', goal: null })}>
-          创建一个目标，分多次慢慢存够
-        </Paper>
-      ) : goals.map((goal) => (
+        <Button variant="light" color="gray" leftSection={<Plus size={16} aria-hidden />} onClick={() => setEditor({ kind: 'goal', goal: null })}>创建专项资金</Button>
+      ) : (
+        <Group justify="space-between" px={4}>
+          <Group gap="xs"><Text fw={700}>专项资金</Text><Text size="xs" c="dimmed">{goals.length} 项</Text></Group>
+          <ActionIcon color="ink" variant="subtle" aria-label="创建专项资金" onClick={() => setEditor({ kind: 'goal', goal: null })}><Plus size={16} strokeWidth={3} /></ActionIcon>
+        </Group>
+      )}
+      {goals.map((goal) => (
         <BucketCard
           key={goal.id}
           bucket={goal}
@@ -166,7 +165,6 @@ function BucketCard({ bucket, balance, onDeposit, onWithdraw, onEdit, amountsHid
   const depositLabel = bucket.status === 'used' ? '已使用' : bucket.status === 'cancelled' ? '已取消' : targetReached ? '已存够' : '存入'
   const statusLabel = bucket.status === 'used' ? '已使用' : bucket.status === 'cancelled' ? '已取消' : targetReached ? '已存够' : '存钱中'
   const statusColor = bucket.status === 'used' ? 'yellow' : bucket.status === 'cancelled' ? 'gray' : targetReached ? 'teal' : 'blue'
-  const suggestedMonthlyDeposit = getSuggestedMonthlyDeposit(bucket, balance)
   return (
     <Paper component="article" p="lg">
       <Stack gap="md">
@@ -179,7 +177,6 @@ function BucketCard({ bucket, balance, onDeposit, onWithdraw, onEdit, amountsHid
         {bucket.targetAmount && !targetReached && bucket.status === 'active' && <Text size="xs" c="dimmed">还需 {formatPrivateMoney(fromCents(toCents(bucket.targetAmount) - toCents(balance)), amountsHidden)} · 已完成 {progress.toFixed(0)}%</Text>}
         {bucket.status === 'used' && <Text size="xs" c="dimmed">该金额已使用，并已从储蓄总额移除</Text>}
         {bucket.status === 'cancelled' && <Text size="xs" c="dimmed">专项已取消，剩余金额已退回可支配</Text>}
-        {suggestedMonthlyDeposit !== null && !targetReached && <Box p="sm" bg="var(--mantine-color-ink-light)" c="var(--mantine-color-ink-light-color)" style={{ borderRadius: 14 }}><Text size="xs">按目标日期，建议每月存 {formatPrivateMoney(suggestedMonthlyDeposit, amountsHidden)}</Text></Box>}
         <SimpleGrid cols={2} spacing="xs"><Button disabled={depositDisabled} onClick={onDeposit}>{depositLabel}</Button><Button variant="light" color="gray" disabled={isClosed || balance <= 0} onClick={onWithdraw}>取出</Button></SimpleGrid>
       </Stack>
     </Paper>

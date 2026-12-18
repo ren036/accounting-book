@@ -1,5 +1,5 @@
 import { Button, Center, Flex, Text } from '@mantine/core'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useOutlet, useParams, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
 import { dueReminderDate } from '../domain/templates'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
@@ -11,7 +11,8 @@ import { TransactionDetailPage } from '../pages/TransactionDetailPage'
 import { transactionPath } from './ledgerPaths'
 
 export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
-  const { back } = useLedgerNavigation()
+  const { back, open } = useLedgerNavigation()
+  const templates = useOutlet()
   const [params] = useSearchParams()
   const { billTemplates } = useAppData()
   const templateId = params.get('template')
@@ -29,22 +30,29 @@ export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
   const initialDate = due ?? (date.length === 10 && isSupportedOccurredAt(date) && date <= today ? date : undefined)
   const reminder = due && template ? { templateId: template.id, date: due, name: template.name } : undefined
   const exit = () => back(templateId ? '/templates' : '/')
-  return <EntryPage
-    key={templateId ? `${templateId}:${due ?? ''}` : 'regular'}
-    viewportHeight={viewportHeight}
-    initialType={type}
-    initialDate={initialDate}
-    initialPreset={template}
-    reminder={reminder}
-    onCancel={exit}
-    onSaved={(continueEntry) => { if (!continueEntry) exit() }}
-  />
+  // Keep the draft mounted while managing templates, including on browser back.
+  return <>
+    <div hidden={Boolean(templates)} style={{ height: '100%' }}>
+      <EntryPage
+        key={templateId ? `${templateId}:${due ?? ''}` : 'regular'}
+        viewportHeight={viewportHeight}
+        initialType={type}
+        initialDate={initialDate}
+        initialPreset={template}
+        reminder={reminder}
+        onOpenTemplates={(date) => open(`/entry/templates?${new URLSearchParams({ type, date })}`)}
+        onCancel={exit}
+        onSaved={(continueEntry) => { if (!continueEntry) exit() }}
+      />
+    </div>
+    {templates}
+  </>
 }
 
 export function TransactionDetailRoute() {
   const id = useTransactionId()
   const data = useAppData()
-  const { open, back } = useLedgerNavigation()
+  const { open, back, state } = useLedgerNavigation()
   const transaction = data.transactions.find((item) => item.id === id)
   if (!transaction) return <NotFoundPage onBack={() => back('/')} />
   return <TransactionDetailPage
@@ -54,14 +62,14 @@ export function TransactionDetailRoute() {
       await data.mutateLedger(() => deleteTransaction(transactionId))
       back('/')
     }}
-    onEdit={() => open(transactionPath(id, true))}
+    onEdit={() => open(transactionPath(id, true), { fromDashboardList: state?.fromDashboardList })}
   />
 }
 
 export function EditTransactionRoute({ viewportHeight }: { viewportHeight: number }) {
   const id = useTransactionId()
   const data = useAppData()
-  const { back } = useLedgerNavigation()
+  const { back, state } = useLedgerNavigation()
   const transaction = data.transactions.find((item) => item.id === id)
   const returnToDetail = () => back(transactionPath(id))
   if (!transaction) return <NotFoundPage onBack={() => back('/')} />
@@ -70,7 +78,7 @@ export function EditTransactionRoute({ viewportHeight }: { viewportHeight: numbe
     transaction={transaction}
     viewportHeight={viewportHeight}
     onCancel={returnToDetail}
-    onSaved={returnToDetail}
+    onSaved={state?.fromDashboardList ? () => back('/', 2) : returnToDetail}
   />
 }
 

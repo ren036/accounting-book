@@ -1,6 +1,7 @@
 import { useAppData } from '../context/AppDataContext'
 import { getTotalSavings, summarizeDisposable } from '../domain/savings'
 import { dueReminderDate } from '../domain/templates'
+import { monthSearchFilters } from '../domain/transactionSearch'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { useToday } from '../hooks/useToday'
 import { currentMonth } from '../lib/dates'
@@ -23,12 +24,12 @@ export function DashboardRoute() {
     savingsAmountsHidden={data.savingsAmountsHidden}
     dueBillCount={data.billTemplates.filter((template) => dueReminderDate(template, today)).length}
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
-    onOpen={(id) => open(transactionPath(id))}
+    onOpen={(id) => open(transactionPath(id), { fromDashboardList: true })}
     onCreate={() => open('/entry')}
     onOpenBudget={() => open(budgetPath(month))}
     onOpenSavings={() => open('/funds?tab=savings')}
     onOpenMonth={(selectedMonth, type, scope) => open(monthPath(selectedMonth, { type, scope }))}
-    onOpenSearch={() => open('/stats/search')}
+    onOpenSearch={() => open('/stats/search', { searchFilters: monthSearchFilters(month) })}
     onOpenTemplates={() => open('/templates')}
     onBalanceCardBackgroundChange={data.handleBalanceCardBackgroundChange}
   />

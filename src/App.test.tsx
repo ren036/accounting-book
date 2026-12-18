@@ -132,6 +132,34 @@ async function chooseImportFile(file: File) {
   })
 }
 
+describe('new entries', () => {
+  it('starts with default categories and does not suggest past notes', async () => {
+    transactions.unshift(
+      { ...initialTransactions[0], id: 'recent-expense', category: '交通' },
+      { ...initialTransactions[3], id: 'recent-income', category: '奖金' },
+    )
+    await openButton('记账')
+    expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('餐饮')
+    expect(container.textContent).not.toContain('常用备注')
+    expect(container.textContent).not.toContain('日常午餐')
+    await selectOption('收入')
+    expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('工资')
+    expect(container.textContent).not.toContain('本月薪资')
+  })
+
+  it('still saves a manually entered note', async () => {
+    await openButton('记账')
+    await clickAction('输入 1')
+    const note = container.querySelector('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, '手写备注')
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await popAfterClick('保存')
+    expect(saveTransaction).toHaveBeenCalledWith(expect.objectContaining({ note: '手写备注' }))
+  })
+})
+
 describe('bill templates and reminder confirmation', () => {
   it('creates a recurring template and opens the prefilled bill for explicit confirmation', async () => {
     vi.mocked(saveBillTemplate).mockImplementationOnce(async (template) => {
@@ -140,6 +168,8 @@ describe('bill templates and reminder confirmation', () => {
     vi.mocked(confirmBillReminder).mockImplementationOnce(async (_id, date) => {
       billTemplates[0] = { ...billTemplates[0], lastHandledDate: date }
     })
+    expect(container.textContent).not.toContain('账单模板')
+    await openButton('记账')
     await clickAction('账单模板')
     await clickAction('新建')
     const drawer = document.querySelector('[role="dialog"]')!
@@ -164,6 +194,27 @@ describe('bill templates and reminder confirmation', () => {
     expect(container.textContent).toContain('下次提醒 2026-12-20')
   })
 
+  it('keeps the unsaved entry when returning from template management', async () => {
+    await openButton('记账')
+    await setInput('input[type="date"]', '2026-11-18')
+    await clickAction('账单模板')
+    expect(container.textContent).toContain('还没有模板')
+    await popAfterClick('返回')
+    expect(container.querySelector('input[type="date"]')).toHaveProperty('value', '2026-11-18')
+    expect(saveTransaction).not.toHaveBeenCalled()
+  })
+
+  it('uses the date from the draft when selecting a template in management', async () => {
+    billTemplates.push({ id: 'meal-template', name: '午餐', type: 'expense', amount: 28, category: '餐饮', note: '', includeInBudget: true, reminder: null, lastHandledDate: null })
+    await openButton('记账')
+    await setInput('input[type="date"]', '2026-11-16')
+    await clickAction('管理模板')
+    await clickAction('使用模板')
+    expect(container.querySelector('input[type="date"]')).toHaveProperty('value', '2026-11-16')
+    expect(container.querySelector('output')?.textContent).toBe('28')
+    expect(saveTransaction).not.toHaveBeenCalled()
+  })
+
   it('uses a regular template while keeping the selected date and saving a regular bill', async () => {
     billTemplates.push({ id: 'salary-template', name: '工资', type: 'income', amount: 1200.5, category: '工资', note: '每月薪资', includeInBudget: false, reminder: null, lastHandledDate: null })
     await openButton('记账')
@@ -182,12 +233,13 @@ describe('bill templates and reminder confirmation', () => {
 
   it('shows a newly due reminder when the homepage regains focus', async () => {
     billTemplates.push({ id: 'later', name: '订阅', type: 'expense', amount: 15, category: '通讯', note: '', includeInBudget: true, reminder: { frequency: 'monthly', startDate: '2026-11-21', paused: false }, lastHandledDate: null })
-    expect(action('账单模板')).toBeDefined()
+    expect(container.textContent).not.toContain('待确认')
     await act(async () => {
       vi.setSystemTime(new Date(2026, 10, 21, 12))
       window.dispatchEvent(new Event('focus'))
     })
-    expect(action('账单模板 · 1 项待确认')).toBeDefined()
+    await clickAction('周期账单 · 1 项待确认')
+    expect(action('确认记账')).toBeDefined()
   })
 })
 
@@ -207,10 +259,14 @@ describe('ledger updates', () => {
     savingsBuckets.push(general)
     await openButton('资金')
 
+    expect(container.textContent).not.toContain('创建一个目标')
+    expect(container.textContent).not.toContain('专项资金0 项')
     await clickAction('创建专项资金')
     const goalForm = document.querySelector('[role="dialog"]')!
     await setInput('input[placeholder="例如：买电脑"]', '旅行', goalForm)
     await setInput('input[type="number"]', '50.25', goalForm)
+    await setInput('input[type="date"]', '2026-12-20', goalForm)
+    expect(goalForm.textContent).toContain('建议每月存 25.13')
     await clickAction('创建')
     expect(saveSavingsBucket).toHaveBeenCalledWith(expect.objectContaining({ name: '旅行', targetAmount: 50.25, status: 'active' }))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
@@ -226,6 +282,21 @@ describe('ledger updates', () => {
     await setInput('input[type="number"]', '450.27', balanceForm)
     await clickAction('确认校准')
     expect(calibrateBalance).toHaveBeenCalledWith(450.27)
+  })
+})
+
+describe('savings suggestions', () => {
+  it('updates the suggested deposit in the editor only', async () => {
+    savingsBuckets.push({ id: 'goal', name: '旅行', kind: 'goal', targetAmount: 100, targetDate: '2026-12-20', status: 'active', createdAt: '2026-10-01' })
+    await openButton('资金')
+    expect(container.textContent).not.toContain('建议每月存')
+    await clickAction('编辑旅行')
+    const editor = document.querySelector('[role="dialog"]')!
+    expect(editor.textContent).toContain('建议每月存 50.00')
+    await setInput('input[type="number"]', '120', editor)
+    expect(editor.textContent).toContain('建议每月存 60.00')
+    await setInput('input[type="date"]', '', editor)
+    expect(editor.textContent).not.toContain('建议每月存')
   })
 })
 
@@ -300,9 +371,8 @@ describe('monthly overview', () => {
   it('shows the overview first with budget status calculated only from daily expenses', async () => {
     budgets.push({ month: '2026-11', amount: 30 }, { month: '2026-12', amount: 200 })
     await openButton('统计')
-    const overview = container.querySelector('article[aria-label="2026年11月概览"]')!
-    const charts = container.querySelector<HTMLElement>('section[aria-label="年度图表"]')!
-    expect(overview.compareDocumentPosition(charts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(action('年度图表').getAttribute('aria-expanded')).toBe('false')
+    expect(container.textContent).not.toContain('年度走势')
     expect(action('11月收入 1000.00')).toBeDefined()
     expect(action('11月全部支出 225.00')).toBeDefined()
     expect(action('11月实际结余 775.00')).toBeDefined()
@@ -310,11 +380,11 @@ describe('monthly overview', () => {
     expect(action('10月预算剩余 未设置')).toBeDefined()
     expect(action('12月预算剩余 200.00')).toBeDefined()
 
-    const scrollIntoView = vi.fn()
-    Object.defineProperty(charts, 'scrollIntoView', { value: scrollIntoView })
     await clickAction('年度图表')
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
-    expect(document.activeElement).toBe(charts)
+    expect(action('年度图表').getAttribute('aria-expanded')).toBe('true')
+    expect(container.textContent).toContain('年度走势')
+    await clickAction('年度图表')
+    expect(container.textContent).not.toContain('年度走势')
   })
 
   it('opens the corresponding income, full expenses and budget from each overview amount', async () => {
@@ -348,8 +418,12 @@ describe('monthly overview', () => {
     await clickAction('12月分类预算 1 项')
     expect(container.querySelector('input[type="month"]')).toHaveProperty('value', '2026-12')
     expect(container.textContent).toContain('尚未设置总预算')
+    expect(action('分类预算').textContent).toContain('1 项')
+    await clickAction('分类预算')
     expect(container.querySelector('[aria-label="交通分类预算"]')?.textContent).toContain('已用0.00额度120.00剩余120.00')
     await setInput('input[type="month"]', '2027-02')
+    expect(action('分类预算').getAttribute('aria-expanded')).toBe('false')
+    await clickAction('分类预算')
     await clickAction('查看历史分类日常支出')
     expect(container.textContent).toContain('2027-02-01 至 2027-02-28')
     await clickAction('筛选 (5)')
@@ -366,6 +440,9 @@ describe('category budgets', () => {
     vi.mocked(deleteCategoryBudget).mockImplementationOnce(async () => { categoryBudgets.length = 0 })
     await openButton('资金')
     await selectOption('预算')
+    expect(container.textContent).not.toContain('新增分类预算')
+    await clickAction('分类预算')
+    expect(action('分类预算').getAttribute('aria-expanded')).toBe('true')
     await clickAction('新增分类预算')
     await setInput('input[inputmode="decimal"]', '30', document.querySelector('[role="dialog"]')!)
     await clickAction('保存分类预算')
@@ -392,6 +469,33 @@ describe('category budgets', () => {
 })
 
 describe('linked ledger workflows', () => {
+  it('skips the detail after saving an edit from the dashboard but keeps it on cancel', async () => {
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    await clickAction('编辑')
+    await popAfterClick('取消')
+    expect(container.textContent).toContain('账单详情')
+    expect(saveTransaction).not.toHaveBeenCalled()
+
+    await clickAction('编辑')
+    await setInput('input[type="date"]', '2026-11-09')
+    await popAfterClick('保存')
+    expect(saveTransaction).toHaveBeenCalledWith(expect.objectContaining({ occurredAt: expect.stringMatching(/^2026-11-09/) }))
+    expect(window.location.pathname).toBe('/')
+    expect(container.querySelector('.ledger-surface')).not.toBeNull()
+    expect(container.textContent).not.toContain('账单详情')
+  })
+
+  it('still returns to detail when editing from a search launched on the dashboard', async () => {
+    await clickAction('搜索')
+    await setInput('input[type="search"]', '午餐')
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    await clickAction('编辑')
+    await popAfterClick('保存')
+    expect(container.textContent).toContain('账单详情')
+    await popAfterClick('返回')
+    expect(container.querySelector('input[type="search"]')).toHaveProperty('value', '午餐')
+  })
+
   it('opens and edits an imported ID containing characters reserved in URLs without changing its identity', async () => {
     await clickAction('查看上月结余 -300.00')
     await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
@@ -402,7 +506,21 @@ describe('linked ledger workflows', () => {
     expect(container.textContent).toContain('账单详情')
   })
 
-  it('opens each dashboard spending total with its own scope and transfers the month search', async () => {
+  it('starts home search this month and can search all dates without losing the query', async () => {
+    expect(container.textContent).not.toContain('筛选')
+    await clickAction('搜索')
+    expect(container.textContent).toContain('2026-11-01 至 2026-11-30')
+    expect(container.textContent).toContain('找到 3 笔')
+    await setInput('input[type="search"]', '酒店')
+    expect(container.textContent).toContain('找到 1 笔')
+    await clickAction('清除筛选')
+    expect(container.textContent).toContain('找到 2 笔')
+    expect(container.querySelector('input[type="search"]')).toHaveProperty('value', '酒店')
+    await popAfterClick('返回')
+    expect(window.location.pathname).toBe('/')
+  })
+
+  it('opens each dashboard spending total with its own scope and searches the selected month', async () => {
     await clickAction('查看本月总支出 225.00')
     expect(container.textContent).toContain('本月酒店')
     await popAfterClick('返回')
@@ -410,16 +528,18 @@ describe('linked ledger workflows', () => {
     expect(container.textContent).not.toContain('本月酒店')
     await clickAction('搜索')
     await setInput('input[type="search"]', '午餐')
-    await clickAction('筛选本月')
+    expect(container.textContent).toContain('支出仅含日常消费')
     expect(container.querySelector('input[type="search"]')).toHaveProperty('value', '午餐')
     expect(container.textContent).toContain('2026-11-01 至 2026-11-30')
     expect(container.textContent).toContain('找到 1 笔')
     await popAfterClick('返回')
-    expect(container.querySelector('input[type="search"]')).toHaveProperty('value', '午餐')
+    expect(window.location.pathname).toBe('/stats/month/2026-11')
+    expect(container.textContent).not.toContain('本月酒店')
   })
 
   it('opens chart categories as searches and returns through the edited detail with filters intact', async () => {
     await openButton('统计')
+    await clickAction('年度图表')
     await clickAction('查看餐饮账单')
     expect(container.textContent).toContain('2026年 · 支出 · 支出仅含日常消费 · 餐饮')
     await setInput('input[type="search"]', '午餐')
@@ -435,6 +555,7 @@ describe('linked ledger workflows', () => {
     expect(container.textContent).toContain('找到 1 笔')
     await popAfterClick('返回')
     expect(container.textContent).toContain('统计分析')
+    expect(action('年度图表').getAttribute('aria-expanded')).toBe('true')
   })
 
   it('keeps the budget month and tab on return and always opens the daily spending view from budget', async () => {
@@ -465,6 +586,18 @@ describe('linked ledger workflows', () => {
     await popAfterClick('取消')
     expect(window.location.pathname).toBe('/stats/month/2026-10')
     expect(container.textContent).toContain('收入分类')
+  })
+
+  it('keeps settings in the bottom bar and separates destructive actions from backups', async () => {
+    expect(container.querySelectorAll('nav button')).toHaveLength(5)
+    await openButton('设置')
+    const danger = container.querySelector('section[aria-labelledby="danger-heading"]')!
+    expect(danger.contains(action('清空全部数据'))).toBe(true)
+    expect(danger.contains(action('导出 JSON'))).toBe(false)
+    await clickAction('清空全部数据')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('此操作不可恢复')
+    await clickAction('取消')
+    expect(mutateLedger).not.toHaveBeenCalled()
   })
 
   it('links the imported data to an unfiltered ledger and savings and keeps the result on return', async () => {

@@ -1,14 +1,16 @@
-import { useRef } from 'react'
-import { ExpenseCategoryChart, MonthlyTrendChart } from '../components/StatisticsCharts'
+import { usePageState } from '../context/PageStateContext'
+import { lazy, Suspense } from 'react'
 import { summarizeBudgetSpending, type CategoryBudget, type MonthlyBudget } from '../domain/budget'
 import { summarizeCategoriesByPrefix, summarizeYear, summarizeYearMonths } from '../domain/summary'
-import { filterTransactionsByScope, filterTransactionsByYear, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
+import { filterTransactionsByYear, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import { currentMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
-import { ChevronDown, Search } from 'lucide-react'
+import { ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
+
+const AnnualCharts = lazy(async () => ({ default: (await import('../components/StatisticsCharts')).AnnualCharts }))
 
 type StatsPageProps = {
   transactions: Transaction[]
@@ -25,11 +27,9 @@ type StatsPageProps = {
 }
 
 export function StatsPage({ transactions, budgets, categoryBudgets, year, availableYears, expenseScope, onYearChange, onExpenseScopeChange, onOpenMonth, onOpenBudget, onOpenSearch }: StatsPageProps) {
-  const chartsRef = useRef<HTMLElement>(null)
+  const [chartsOpen, setChartsOpen] = usePageState('stats-charts-open', false)
   const yearTransactions = filterTransactionsByYear(transactions, year)
-  const scopedTransactions = filterTransactionsByScope(yearTransactions, expenseScope)
   const summary = summarizeYear(yearTransactions, year, expenseScope)
-  const expenseCategories = summarizeCategoriesByPrefix(scopedTransactions, year, 'expense')
   const months = summarizeYearMonths(yearTransactions, year, currentMonth(), expenseScope)
   const monthsByDate = new Map(months.map((summary) => [summary.month, summary]))
   const yearBudgets = new Map(budgets.filter(({ month }) => month.startsWith(`${year}-`)).map((budget) => [budget.month, budget]))
@@ -41,11 +41,6 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
   const daily = expenseScope === 'daily'
   const expenseLabel = daily ? '日常消费' : '支出'
   const balanceLabel = daily ? '日常结余' : '结余'
-
-  function openCharts() {
-    chartsRef.current?.focus({ preventScroll: true })
-    chartsRef.current?.scrollIntoView({ block: 'start' })
-  }
 
   return (
     <PageLayout header={<>
@@ -85,8 +80,21 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
             <Title order={2} size="h4">月度概览</Title>
             <Text size="xs" c="dimmed">实际结余为收入减全部支出，预算只统计日常消费</Text>
           </Box>
-          <Button flex="0 0 auto" variant="subtle" color="gray" size="compact-sm" rightSection={<ChevronDown size={14} aria-hidden />} onClick={openCharts}>年度图表</Button>
+          <Button flex="0 0 auto" variant="subtle" color="gray" size="sm" px="xs"
+            aria-expanded={chartsOpen} aria-controls="annual-charts"
+            rightSection={chartsOpen ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+            onClick={() => setChartsOpen(!chartsOpen)}>年度图表</Button>
         </Group>
+        <section id="annual-charts" aria-label="年度图表" hidden={!chartsOpen}>
+          {chartsOpen && <Suspense fallback={<Text size="sm" c="dimmed">正在加载年度图表…</Text>}>
+            <AnnualCharts
+              months={months}
+              categories={summarizeCategoriesByPrefix(yearTransactions, year, 'expense', expenseScope)}
+              daily={daily}
+              onOpenCategory={onOpenSearch}
+            />
+          </Suspense>}
+        </section>
         <Stack gap="xs">
           {overviewMonths.map((month) => {
             const amounts = monthsByDate.get(month)
@@ -117,12 +125,6 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
             </Paper>
           })}
         </Stack>
-        <Box component="section" ref={chartsRef} tabIndex={-1} aria-label="年度图表">
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-            <MonthlyTrendChart months={months} expenseLabel={expenseLabel} />
-            <ExpenseCategoryChart categories={expenseCategories} daily={daily} onOpenCategory={onOpenSearch} />
-          </SimpleGrid>
-        </Box>
     </PageLayout>
   )
 }

@@ -13,7 +13,19 @@ const chartTooltipStyle = {
   boxShadow: '0 8px 24px var(--book-shadow)',
 }
 
-export function MonthlyTrendChart({ months, expenseLabel = '支出' }: { months: MonthDetailSummary[]; expenseLabel?: string }) {
+export function AnnualCharts({ months, categories, daily, onOpenCategory }: {
+  months: MonthDetailSummary[]
+  categories: CategorySummary[]
+  daily: boolean
+  onOpenCategory: (category: string) => void
+}) {
+  return <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+    <MonthlyTrendChart months={months} expenseLabel={daily ? '日常消费' : '支出'} />
+    <CategoryChart categories={categories} eyebrow="消费构成" title={daily ? '日常消费分类' : '支出分类'} totalLabel={daily ? '日常消费' : '总支出'} onOpenCategory={onOpenCategory} />
+  </SimpleGrid>
+}
+
+function MonthlyTrendChart({ months, expenseLabel = '支出' }: { months: MonthDetailSummary[]; expenseLabel?: string }) {
   const data = [...months].reverse().map((month) => ({ name: `${Number(month.month.slice(5))}月`, income: month.income, expense: month.expense }))
 
   return (
@@ -33,10 +45,6 @@ export function MonthlyTrendChart({ months, expenseLabel = '支出' }: { months:
       )}
     </ChartCard>
   )
-}
-
-export function ExpenseCategoryChart({ categories, daily = false, onOpenCategory }: { categories: CategorySummary[]; daily?: boolean; onOpenCategory: (category: string) => void }) {
-  return <CategoryChart categories={categories} eyebrow="消费构成" title={daily ? '日常消费分类' : '支出分类'} totalLabel={daily ? '日常消费' : '总支出'} onOpenCategory={onOpenCategory} />
 }
 
 export function CategoryChart({

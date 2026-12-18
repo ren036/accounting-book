@@ -12,13 +12,14 @@ type EntryPageProps = {
   initialDate?: string
   initialPreset?: TemplateFields
   reminder?: { templateId: string; date: string; name: string }
+  onOpenTemplates: (date: string) => void
   onCancel: () => void
   onSaved: (continueEntry?: boolean) => void
 }
 
-export function EntryPage({ viewportHeight, initialType, initialDate, initialPreset, reminder, onCancel, onSaved }: EntryPageProps) {
+export function EntryPage({ viewportHeight, initialType, initialDate, initialPreset, reminder, onOpenTemplates, onCancel, onSaved }: EntryPageProps) {
   const pendingId = useRef<string | null>(null)
-  const { transactions, billTemplates, mutateLedger } = useAppData()
+  const { billTemplates, mutateLedger } = useAppData()
   async function handleSubmit(fields: EditableTransactionFields, continueEntry?: boolean) {
     const id = pendingId.current ??= crypto.randomUUID()
     const transaction = { id, ...fields }
@@ -40,9 +41,9 @@ export function EntryPage({ viewportHeight, initialType, initialDate, initialPre
     initialDate={initialDate}
     initialPreset={initialPreset}
     templates={reminder ? undefined : billTemplates}
+    onOpenTemplates={initialPreset ? undefined : onOpenTemplates}
     reminderLabel={reminder ? `${reminder.name} · ${reminder.date} 这期` : undefined}
     onCancel={onCancel}
     onSubmit={handleSubmit}
-    recentTransactions={transactions}
   />
 }

@@ -1,10 +1,10 @@
 import { lazy } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
-import { usePageMemory, usePageState } from '../context/PageStateContext'
+import { usePageState } from '../context/PageStateContext'
 import { getAvailableStatYears } from '../domain/summary'
 import type { TransactionScope, TransactionType } from '../domain/transaction'
-import { defaultSearchFilters } from '../domain/transactionSearch'
+import { defaultSearchFilters, monthSearchFilters } from '../domain/transactionSearch'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { currentMonth, currentYear, getMonthEndDate, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { budgetPath, monthPath, transactionPath } from './ledgerPaths'
@@ -53,11 +53,9 @@ export function TransactionSearchRoute() {
 function TransactionSearchRouteContent() {
   const { key } = useLocation()
   const { open, back, state } = useLedgerNavigation()
-  const memory = usePageMemory()
   const data = useAppData()
-  const searchId = state?.searchFilters ? `search:${key}` : 'search'
-  const sourceQuery = state?.searchQueryKey ? memory?.get(state.searchQueryKey) : undefined
-  const [query, setQuery] = usePageState(`${searchId}:query`, typeof sourceQuery === 'string' ? sourceQuery : '')
+  const searchId = `search:${key}`
+  const [query, setQuery] = usePageState(`${searchId}:query`, '')
   const [filters, setFilters] = usePageState(`${searchId}:filters`, { ...defaultSearchFilters, ...state?.searchFilters })
   return <TransactionSearchPage
     transactions={data.transactions}
@@ -114,8 +112,7 @@ function MonthRouteContent({ month, expenseScope, onExpenseScopeChange }: Return
     onOpenBudget={() => open(budgetPath(month))}
     onCreate={month <= currentMonth() ? () => open(`/entry?type=${type}&date=${monthEnd < today ? monthEnd : today}`) : undefined}
     onOpenSearch={(category) => open('/stats/search', {
-      searchFilters: { year: month.slice(0, 4), startDate: `${month}-01`, endDate: monthEnd, type, expenseScope: type === 'expense' ? scope : 'all', category: category ?? '' },
-      searchQueryKey: `month-search:${month}`,
+      searchFilters: { ...monthSearchFilters(month), type, expenseScope: type === 'expense' ? scope : 'all', category: category ?? '' },
     })}
   />
 }

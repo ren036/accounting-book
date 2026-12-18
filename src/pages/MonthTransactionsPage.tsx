@@ -1,18 +1,16 @@
 import { useMemo } from 'react'
-import { CollapsibleTransactionSearch } from '../components/CollapsibleTransactionSearch'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { CategoryChart } from '../components/StatisticsCharts'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudgetSpending } from '../domain/budget'
 import { filterMonthTransactionsByType, groupMonthTransactionsByDay, summarizeCategoriesByPrefix, summarizeMonth } from '../domain/summary'
-import { filterTransactionsByScope, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
+import { filterTransactionsByScope, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { ActionIcon, Box, Button, Group, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
-import { ArrowLeft, Plus, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Plus, Search } from 'lucide-react'
 import { EmptyState, SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
-import { usePageState } from '../context/PageStateContext'
 
 type MonthTransactionsPageProps = {
   month: string
@@ -33,7 +31,6 @@ type MonthTransactionsPageProps = {
 }
 
 export function MonthTransactionsPage({ month, transactions, budget, budgetMonths, categoryBudgetCount, activeType, onTypeChange, expenseScope, onExpenseScopeChange, onBack, onChangeMonth, onOpen, onOpenBudget, onOpenSearch, onCreate }: MonthTransactionsPageProps) {
-  const [searchQuery, setSearchQuery] = usePageState(`month-search:${month}`, '')
   const selectableMonths = useMemo(() => {
     const recordedMonths = transactions
       .map((transaction) => transaction.occurredAt.slice(0, 7))
@@ -53,16 +50,11 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
   const summary = summarizeMonth(transactions, month, expenseScope)
   const budgetProgress = budget ? summarizeBudgetSpending(summary.dailyExpense, budget.amount) : null
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
-  const filteredTransactions = searchTransactions(
-    filterMonthTransactionsByType(scopedTransactions, month, activeType),
-    searchQuery
-  )
+  const filteredTransactions = filterMonthTransactionsByType(scopedTransactions, month, activeType)
   const categories = summarizeCategoriesByPrefix(filteredTransactions, month, activeType)
   const groups = groupMonthTransactionsByDay(filteredTransactions, month)
   const typeLabel = activeType === 'income' ? '收入' : daily ? '日常消费' : '支出'
-  const emptyText = searchQuery.trim()
-    ? '没有找到匹配的账单'
-    : `这个月还没有${typeLabel}`
+  const emptyText = `这个月还没有${typeLabel}`
 
   return (
     <PageLayout gap="xs" headerGap="xs" contentGap="sm" paddingTop="xs" header={<>
@@ -112,18 +104,18 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
           )}
           </Stack>
         </Paper>
-        <CollapsibleTransactionSearch value={searchQuery} onChange={setSearchQuery}>
-          <SegmentedControl fullWidth data={[
+        <SegmentedControl
+          fullWidth
+          data={[
             { label: '支出', value: 'expense' },
             { label: '收入', value: 'income' },
           ]}
-            value={activeType}
-            onChange={(value) => onTypeChange(value as TransactionType)}
-          />
-        </CollapsibleTransactionSearch>
+          value={activeType}
+          onChange={(value) => onTypeChange(value as TransactionType)}
+        />
       </>}>
         <Group gap="xs" justify="space-between">
-          <Button variant="subtle" color="gray" size="compact-sm" leftSection={<SlidersHorizontal size={16} />} onClick={() => onOpenSearch()}>筛选本月</Button>
+          <Button variant="subtle" color="gray" size="sm" leftSection={<Search size={16} aria-hidden />} onClick={() => onOpenSearch()}>搜索</Button>
           {onCreate && <Button variant="light" size="compact-sm" leftSection={<Plus size={16} />} onClick={onCreate}>记一笔</Button>}
         </Group>
         <CategoryChart

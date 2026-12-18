@@ -66,7 +66,7 @@ function AppContent({ isKeyboardOpen, viewportHeight }: { isKeyboardOpen: boolea
   const navigate = useNavigate()
   const { section, open } = useLedgerNavigation()
   const memory = usePageMemory()
-  const showBottomNav = !isKeyboardOpen && !location.pathname.endsWith('/edit') && location.pathname !== '/entry'
+  const showBottomNav = !isKeyboardOpen && !location.pathname.endsWith('/edit') && section !== 'entry'
 
   function openSection(page: PageKey) {
     if (page === 'entry') {
@@ -90,7 +90,9 @@ function AppContent({ isKeyboardOpen, viewportHeight }: { isKeyboardOpen: boolea
       <Suspense fallback={<LoadingPage label="正在加载..." />}>
         <Routes>
           <Route path="/" element={<DashboardRoute />} />
-          <Route path="/entry" element={<EntryRoute viewportHeight={viewportHeight} />} />
+          <Route path="/entry" element={<EntryRoute viewportHeight={viewportHeight} />}>
+            <Route path="templates" element={<TemplateRoute />} />
+          </Route>
           <Route path="/templates" element={<TemplateRoute />} />
           <Route path="/funds" element={<FundsRoute />} />
           <Route path="/stats" element={<StatsRoute />} />

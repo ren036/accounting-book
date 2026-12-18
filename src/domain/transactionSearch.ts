@@ -1,4 +1,4 @@
-import { isSupportedOccurredAt } from '../lib/dates'
+import { getMonthEndDate, isSupportedOccurredAt } from '../lib/dates'
 import { fromCents, toCents } from '../lib/money'
 import { sumTransactionAmounts } from './summary'
 import { isDailyExpense, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from './transaction'
@@ -16,6 +16,10 @@ export type TransactionSearchFilters = {
 
 export const defaultSearchFilters: TransactionSearchFilters = {
   year: 'all', type: 'all', expenseScope: 'all', category: '', startDate: '', endDate: '', minAmount: '', maxAmount: '',
+}
+
+export function monthSearchFilters(month: string) {
+  return { year: month.slice(0, 4), startDate: `${month}-01`, endDate: getMonthEndDate(month) }
 }
 
 export function validateSearchFilters(filters: TransactionSearchFilters): string | null {

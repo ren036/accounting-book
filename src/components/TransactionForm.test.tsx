@@ -50,13 +50,15 @@ describe('transaction submission', () => {
     expect(container.querySelector('output')!.textContent).toBe('0')
   })
 
-  it('can save and continue with a cleared amount while keeping the selected category', async () => {
+  it('saves the chosen category and resets it for the next entry', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     await renderForm(onSubmit)
+    const travel = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent === '旅行')!
+    await act(async () => travel.click())
     const switches = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
     await act(async () => { switches[switches.length - 1].click() })
     await act(async () => { submit() })
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ category: '餐饮', amount: 1 }), true)
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ category: '旅行', amount: 1 }), true)
     expect(container.querySelector('output')!.textContent).toBe('0')
     expect(container.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain('餐饮')
   })

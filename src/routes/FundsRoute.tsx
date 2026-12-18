@@ -3,7 +3,8 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
 import { usePageMemory } from '../context/PageStateContext'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
-import { currentMonth, getMonthEndDate, isSupportedOccurredAt } from '../lib/dates'
+import { currentMonth, isSupportedOccurredAt } from '../lib/dates'
+import { monthSearchFilters } from '../domain/transactionSearch'
 import { FundsPage, type FundsTab } from '../pages/FundsPage'
 import { monthPath } from './ledgerPaths'
 
@@ -48,7 +49,7 @@ export function FundsRoute() {
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
     onOpenMonth={(month) => open(monthPath(month, { type: 'expense', scope: 'daily' }))}
     onOpenCategory={(month, category) => open('/stats/search', { searchFilters: {
-      year: month.slice(0, 4), startDate: `${month}-01`, endDate: getMonthEndDate(month),
+      ...monthSearchFilters(month),
       type: 'expense', expenseScope: 'daily', category,
     } })}
   />

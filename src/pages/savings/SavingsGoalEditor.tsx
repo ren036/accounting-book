@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, Button, Drawer, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
 import type { LedgerMutation } from '../../context/AppDataContext'
-import type { SavingsBucket, SavingsBucketStatus } from '../../domain/savings'
+import { getSuggestedMonthlyDeposit, type SavingsBucket, type SavingsBucketStatus } from '../../domain/savings'
 import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { formatLocalDateTime } from '../../lib/dates'
 import { saveSavingsBucket } from '../../lib/db'
@@ -24,8 +24,10 @@ export function SavingsGoalEditor({ goal, balance, amountsHidden, mutateLedger, 
   const [status, setStatus] = useState<SavingsBucketStatus>(goal?.status ?? 'active')
   const { busy, run } = useAsyncAction()
 
+  const targetAmount = parsePositiveMoney(amount)
+  const suggestedDeposit = getSuggestedMonthlyDeposit({ kind: 'goal', status, targetAmount, targetDate: date || null }, balance)
+
   async function saveGoal() {
-    const targetAmount = parsePositiveMoney(amount)
     if (!name.trim()) return showMessage('请输入专项资金名称')
     if (targetAmount === null) return showMessage('请输入大于 0 的目标金额')
     const visibleBalance = formatPrivateMoney(balance, amountsHidden)
@@ -57,6 +59,9 @@ export function SavingsGoalEditor({ goal, balance, amountsHidden, mutateLedger, 
       <TextInput label="想为什么事情存钱" disabled={busy} value={name} maxLength={30} placeholder="例如：买电脑" onChange={(event) => setName(event.target.value)} />
       <TextInput label="目标金额" disabled={busy} type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} placeholder="请输入目标金额" onChange={(event) => setAmount(event.target.value)} />
       <TextInput label="目标日期（选填）" disabled={busy} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+      {suggestedDeposit !== null && suggestedDeposit > 0 && (
+        <Text size="sm" c="dimmed" aria-live="polite">按目标日期，建议每月存 {formatPrivateMoney(suggestedDeposit, amountsHidden)}</Text>
+      )}
       {goal?.status === 'active' && <SegmentedControl fullWidth disabled={busy} value={status} data={[{ value: 'active', label: '存钱中' }, { value: 'used', label: '已使用' }, { value: 'cancelled', label: '已取消' }]} onChange={(value) => setStatus(value as SavingsBucketStatus)} />}
       {goal && goal.status !== 'active' && <Box p="sm" bg="var(--book-surface-muted)" style={{ borderRadius: 14 }}><Text size="sm" fw={700}>状态：{goal.status === 'used' ? '已使用' : '已取消'}</Text><Text size="xs" c="dimmed">已结束的专项不能再次存取或修改状态</Text></Box>}
       <Button type="submit" loading={busy}>{goal ? '保存修改' : '创建'}</Button>
