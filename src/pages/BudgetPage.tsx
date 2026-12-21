@@ -80,12 +80,12 @@ export function BudgetPage({ transactions, budgets, categoryBudgets, month, onMo
           }}
         />
 
-        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => onOpenMonth(month)} aria-label={`查看 ${month.replace('-', '年')}月日常支出`}>
+        <Paper className="journal-summary budget-sheet" component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => onOpenMonth(month)} aria-label={`查看 ${month.replace('-', '年')}月日常支出`}>
           <Stack gap="md">
             <Group justify="space-between" align="flex-end">
               <Box>
                 <Text size="sm" c="dimmed">{activeBudget ? '月度总预算' : '尚未设置总预算'}</Text>
-                <Text mt={4} fz={30} fw={700}>{activeBudget ? formatMoney(activeBudget.amount) : '—'}</Text>
+                <Text className="printed-amount" mt={4} fw={700}>{activeBudget ? formatMoney(activeBudget.amount) : '—'}</Text>
               </Box>
               {progress && <Text fw={600} c={progress.remaining < 0 ? 'red.6' : 'teal.7'}>{progress.percentage.toFixed(0)}%</Text>}
             </Group>
@@ -97,7 +97,7 @@ export function BudgetPage({ transactions, budgets, categoryBudgets, month, onMo
               <Box><Text size="sm" c="dimmed">{progress && progress.remaining < 0 ? '已超出' : '剩余'}</Text><Text mt={4} fz="lg" fw={700} c={progress && progress.remaining < 0 ? 'red.6' : undefined}>{progress ? formatMoney(Math.abs(progress.remaining)) : '—'}</Text></Box>
             </Group>
             {pace && <>
-              <Divider />
+              <Divider variant="dashed" />
               <SimpleGrid cols={2} spacing="xs">
                 <Box><Text size="sm" c="dimmed">{pace.period === 'future' ? '月份天数' : '剩余天数'}</Text><Text mt={4} fz="lg" fw={700}>{pace.remainingDays} 天</Text></Box>
                 <Box><Text size="sm" c="dimmed">每日可用</Text><Text mt={4} fz="lg" fw={700}>{pace.dailyAllowance === null ? '—' : formatMoney(pace.dailyAllowance)}</Text></Box>

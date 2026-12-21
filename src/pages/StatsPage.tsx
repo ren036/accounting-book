@@ -6,9 +6,9 @@ import { filterTransactionsByYear, type Transaction, type TransactionScope, type
 import { currentMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
-import { ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { ChartPie, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { SummaryMetric, balanceColor } from '../ui/display'
-import { PageLayout } from '../ui/layout'
+import { PageHeading, PageLayout } from '../ui/layout'
 
 const AnnualCharts = lazy(async () => ({ default: (await import('../components/StatisticsCharts')).AnnualCharts }))
 
@@ -44,19 +44,18 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
 
   return (
     <PageLayout header={<>
-        <Group justify="space-between" gap="md" wrap="nowrap">
-          <Title order={2} size="h4">统计分析</Title>
-          <Group gap="xs" wrap="nowrap">
-            <Button variant="subtle" color="gray" size="compact-sm" leftSection={<Search size={16} aria-hidden />} onClick={() => onOpenSearch()}>搜索本年</Button>
+        <PageHeading title="统计分析" icon={ChartPie}>
+          <Group gap={4} wrap="nowrap">
+            <Button className="year-search" aria-label="搜索本年" variant="subtle" size="compact-sm" leftSection={<Search size={17} aria-hidden />} onClick={() => onOpenSearch()}>搜索本年</Button>
             <Select
-              w={110}
+              w={102} size="sm"
               aria-label="统计年份"
               value={year}
               data={availableYears.map((item) => ({ value: item, label: `${item}年` }))}
               onChange={(value) => value && onYearChange(value)}
             />
           </Group>
-        </Group>
+        </PageHeading>
 
         <SegmentedControl
           fullWidth
@@ -66,8 +65,8 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
           onChange={(value) => onExpenseScopeChange(value as TransactionScope)}
         />
 
-        <Paper p="sm">
-          <SimpleGrid cols={3}>
+        <Paper className="journal-summary" p="md">
+          <SimpleGrid cols={3} spacing={0}>
             <SummaryMetric label="总收入" value={formatMoney(summary.income)} color="teal.7" />
             <SummaryMetric label={daily ? expenseLabel : '总支出'} value={formatMoney(summary.expense)} />
             <SummaryMetric label={balanceLabel} value={`${summary.balance >= 0 ? '+' : ''}${formatMoney(summary.balance)}`} color={balanceColor(summary.balance)} />
@@ -106,11 +105,11 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
             const categoryCount = categoryCounts.get(month) ?? 0
             const categoryOnly = remaining === null && categoryCount > 0
 
-            return <Paper component="article" p="sm" key={month} aria-label={`${year}年${label}概览`}>
+            return <Paper className="month-sheet" component="article" p="sm" key={month} aria-label={`${year}年${label}概览`}>
               <UnstyledButton className="ledger-metric-link" type="button" onClick={() => onOpenMonth(month)}>
                 <Text size="sm" fw={700}>{label}</Text>
               </UnstyledButton>
-              <SimpleGrid cols={4} spacing={4} mt={4}>
+              <SimpleGrid cols={4} spacing={0} mt="xs">
                 <OverviewMetric month={label} label="收入" value={formatMoney(amounts?.income ?? 0)} color="teal.7" onOpen={() => onOpenMonth(month, 'income')} />
                 <OverviewMetric month={label} label="全部支出" value={formatMoney(amounts?.totalExpense ?? 0)} onOpen={() => onOpenMonth(month, 'expense')} />
                 <OverviewMetric month={label} label="实际结余" value={formatMoney(actualBalance)} color={balanceColor(actualBalance)} onOpen={() => onOpenMonth(month, 'expense')} />

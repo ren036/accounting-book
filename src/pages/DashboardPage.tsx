@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
-import { ActionIcon, Box, Button, Group, Menu, Paper, Progress, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core'
+import { useRef, useState, type CSSProperties } from 'react'
+import { Menu } from '@mantine/core'
+import { LedgerLandscape } from '../components/LedgerLandscape'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
 import type { Transaction, TransactionScope, TransactionType } from '../domain/transaction'
@@ -7,12 +8,12 @@ import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudgetSpending } from '../domain/budget'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
-import { ArrowRight, ChevronDown, Eye, EyeOff, ImagePlus, Repeat2, RotateCcw, Search } from 'lucide-react'
+import { BookMarked, CalendarDays, ChevronRight, Eye, EyeOff, ImagePlus, Plus, Repeat2, RotateCcw, Search, ChartPie } from 'lucide-react'
 import { showMessage } from '../ui/feedback'
-import { balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
 import { ImageCropModal } from '../components/ImageCropModal'
 import { useAsyncAction } from '../hooks/useAsyncAction'
+
 type DashboardPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
@@ -41,6 +42,7 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
   const month = currentMonth()
   const previousMonth = shiftMonth(month, -1)
   const previousMonthBalance = summarizeMonth(transactions, previousMonth).balance
+  const balanceText = formatPrivateMoney(disposableBalance, savingsAmountsHidden)
   const previousMonthBalanceText = formatPrivateMoney(previousMonthBalance, savingsAmountsHidden)
   const summary = summarizeMonth(transactions, month)
   const dailyExpense = summary.dailyExpense
@@ -82,128 +84,100 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
     showMessage('已恢复默认背景')
   }
 
+  const metrics = [
+    { label: '收入', amount: formatMoney(summary.income), tone: 'income', open: () => onOpenMonth(month, 'income', 'all') },
+    { label: '总支出', amount: formatMoney(summary.expense), tone: 'expense', open: () => onOpenMonth(month, 'expense', 'all') },
+    { label: '日常消费', amount: formatMoney(dailyExpense), open: () => onOpenMonth(month, 'expense', 'daily') },
+    { label: '储蓄', amount: formatPrivateMoney(totalSavings, savingsAmountsHidden), open: onOpenSavings },
+  ]
+  const monthNumber = Number(month.slice(5))
   return (
-    <PageLayout gap="xs" headerGap="xs" contentGap="xs" header={<>
-        <Paper
-          ref={balanceCardRef}
-          className="ledger-surface"
-          pos="relative"
-          mih={152}
-          px="lg"
-          py="md"
-          c={balanceCardBackground ? 'white' : 'inherit'}
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            backgroundPosition: 'center',
-            backgroundSize: 'cover',
-            backgroundImage: balanceCardBackground
-              ? `linear-gradient(rgb(25 24 20 / 44%), rgb(25 24 20 / 44%)), url(${JSON.stringify(balanceCardBackground)})`
-              : undefined,
-            backgroundColor: balanceCardBackground ? undefined : 'var(--book-surface)',
+    <div className="journal journal-home">
+      <PageLayout gap="md" headerGap="sm" contentGap="xs" header={<>
+        <header className="journal-header">
+          <h1><BookMarked size={24} strokeWidth={1.8} />我的账本</h1>
+          <time dateTime={month}><CalendarDays size={16} />{month.slice(0, 4)}年{monthNumber}月</time>
+        </header>
+        <div ref={balanceCardRef} className="ledger-surface" data-custom={Boolean(balanceCardBackground)}
+          style={balanceCardBackground ? { backgroundImage: `linear-gradient(#201a14a6, #201a148c), url(${JSON.stringify(balanceCardBackground)})` } : undefined}>
+          <div className="cover-main">
+            {!balanceCardBackground && <LedgerLandscape />}
+            <div className="cover-tools">
+              <button type="button" aria-label="查看可支配余额与储蓄" onClick={onOpenSavings}>可支配余额</button>
+              <button type="button" disabled={busy} aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>
+                {savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+              <Menu position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <button type="button" className="cover-choose" aria-label="封面" title="封面"><ImagePlus size={17} /></button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<ImagePlus size={15} />} onClick={handleBackgroundButton}>更换背景</Menu.Item>
+                  <Menu.Item leftSection={<RotateCcw size={15} />} disabled={!balanceCardBackground || busy} onClick={() => void run(handleResetBackground)}>恢复默认</Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            </div>
+            <button type="button" className="cover-balance" onClick={onOpenSavings} style={{ '--digits': balanceText.length } as CSSProperties}>
+              <span>¥</span>{balanceText}
+            </button>
+            <button type="button" className="cover-previous" aria-label={`查看上月结余 ${previousMonthBalanceText}`} onClick={() => onOpenMonth(previousMonth, 'expense', 'all')}>
+              上月结余 <b>{previousMonthBalanceText}</b><ChevronRight size={13} />
+            </button>
+          </div>
+          <div className="cover-metrics" data-long={metrics.some(({ amount }) => amount.length > 9)}>
+            {metrics.map(({ label, amount, tone, open }) => (
+              <button key={label} type="button" aria-label={label === '储蓄' ? `查看储蓄 ${amount}` : `查看本月${label} ${amount}`} onClick={open}>
+                <span>{label}</span> <b data-tone={tone} style={{ '--digits': amount.length } as CSSProperties}>{amount}</b>
+              </button>
+            ))}
+          </div>
+        </div>
+        <input ref={backgroundInputRef} hidden type="file" accept="image/*" onChange={handleBackgroundFile} />
+        {pendingBackground && <ImageCropModal
+          key={pendingBackground.source}
+          source={pendingBackground.source}
+          aspectRatio={pendingBackground.aspectRatio}
+          onClose={() => setPendingBackground(null)}
+          onSave={async (value) => {
+            await onBalanceCardBackgroundChange(value)
+            showMessage('背景已更新')
           }}
-        >
-          <Group justify="space-between" align="center" wrap="nowrap">
-            <Group gap={4}><UnstyledButton aria-label="查看可支配余额与储蓄" onClick={onOpenSavings}><Text size="sm" c={balanceCardBackground ? 'rgba(255,255,255,.85)' : 'dimmed'} fw={500}>可支配余额</Text></UnstyledButton><ActionIcon disabled={busy} color="gray" c="inherit" variant="transparent" aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>{savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}</ActionIcon></Group>
-            <Menu position="bottom-end" shadow="md">
-              <Menu.Target>
-                <Button size="compact-xs" color={balanceCardBackground ? 'gray' : 'dark'} variant={balanceCardBackground ? 'white' : 'subtle'} rightSection={<ChevronDown size={12} />}>
-                  封面
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item leftSection={<ImagePlus size={15} />} onClick={handleBackgroundButton}>
-                  更换背景
-                </Menu.Item>
-                <Menu.Item leftSection={<RotateCcw size={15} />} disabled={!balanceCardBackground || busy} onClick={() => void run(handleResetBackground)}>
-                  恢复默认
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
-          </Group>
-          <Text mt={4} fz="clamp(30px, 10vw, 38px)" fw={750} lh={1.15} style={{ letterSpacing: '-0.035em' }}>{formatPrivateMoney(disposableBalance, savingsAmountsHidden)}</Text>
-          <UnstyledButton
-            className="ledger-metric-link"
-            w="fit-content"
-            mt={4}
-            mb="xs"
-            aria-label={`查看上月结余 ${previousMonthBalanceText}`}
-            onClick={() => onOpenMonth(previousMonth, 'expense', 'all')}
-          >
-            <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>
-              上月结余 <Text component="span" fw={650} c={balanceCardBackground ? 'white' : savingsAmountsHidden ? 'inherit' : balanceColor(previousMonthBalance)}>{previousMonthBalanceText}</Text>
-            </Text>
-          </UnstyledButton>
-          <Box component="input" ref={backgroundInputRef} display="none" type="file" accept="image/*" onChange={handleBackgroundFile} />
-          {pendingBackground && <ImageCropModal
-            key={pendingBackground.source}
-            source={pendingBackground.source}
-            aspectRatio={pendingBackground.aspectRatio}
-            onClose={() => setPendingBackground(null)}
-            onSave={async (value) => {
-              await onBalanceCardBackgroundChange(value)
-              showMessage('背景已更新')
-            }}
-          />}
-          <SimpleGrid cols={{ base: 2, xs: 4 }} mt="auto" spacing="xs" pt="sm" style={{ borderTop: `1px solid ${balanceCardBackground ? 'rgba(255,255,255,.3)' : 'var(--book-border)'}` }}>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月收入 ${formatMoney(summary.income)}`} onClick={() => onOpenMonth(month, 'income', 'all')}>
-              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>收入 <Text component="span" c={balanceCardBackground ? 'white' : 'teal.7'} fw={650}>{formatMoney(summary.income)}</Text></Text>
-            </UnstyledButton>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月日常消费 ${formatMoney(dailyExpense)}`} onClick={() => onOpenMonth(month, 'expense', 'daily')}>
-              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>日常消费 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(dailyExpense)}</Text></Text>
-            </UnstyledButton>
-            <UnstyledButton className="ledger-metric-link" aria-label={`查看本月总支出 ${formatMoney(summary.expense)}`} onClick={() => onOpenMonth(month, 'expense', 'all')}>
-              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>总支出 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatMoney(summary.expense)}</Text></Text>
-            </UnstyledButton>
-            <UnstyledButton className="ledger-metric-link" c="inherit" onClick={onOpenSavings}>
-              <Text size="xs" c={balanceCardBackground ? 'rgba(255,255,255,.84)' : 'dimmed'}>储蓄 <Text component="span" c={balanceCardBackground ? 'white' : 'inherit'} fw={650}>{formatPrivateMoney(totalSavings, savingsAmountsHidden)}</Text></Text>
-            </UnstyledButton>
-          </SimpleGrid>
-        </Paper>
-        <Box component="button" type="button" className="ledger-panel" p="md" w="100%" ta="left" c="inherit" onClick={onOpenBudget}>
-          <Stack gap="xs">
-          <Group justify="space-between" gap="xs" wrap="nowrap">
-            <Box>
-              <Text size="sm" fw={700} lh={1.25}>本月预算</Text>
-              <Text size="xs" c="dimmed">{budgetProgress && budget ? `总预算已用 ${formatMoney(budgetProgress.spent)} / ${formatMoney(budget.amount)}` : categoryBudgetCount > 0 ? `已设置 ${categoryBudgetCount} 项分类预算` : '还没设置预算'}</Text>
-            </Box>
-            <Group gap={3} wrap="nowrap" c={budgetExceeded ? 'red.6' : 'teal.7'}><Text size="sm" fw={650}>{budgetProgress ? `${budgetProgress.percentage.toFixed(0)}%` : categoryBudgetCount > 0 ? '查看' : '去设置'}</Text><ArrowRight size={15} /></Group>
-          </Group>
-          {budgetProgress && (
-            <>
-              <Progress value={budgetBarPercentage} color={budgetExceeded ? 'red' : 'teal'} size={4} />
-              <Group justify="space-between">
-                <Text size="xs" c="dimmed">{budgetProgress.remaining >= 0 ? '剩余' : '超出'} <Text component="span" fw={700} c={budgetExceeded ? 'red.6' : 'dark'}>{formatMoney(Math.abs(budgetProgress.remaining))}</Text></Text>
-                <Text size="xs" c="dimmed">{month.replace('-', '年')}月</Text>
-              </Group>
-            </>
-          )}
-          </Stack>
-        </Box>
-        {dueBillCount > 0 && <Button variant="light" color="orange" size="compact-md" leftSection={<Repeat2 size={16} aria-hidden />} onClick={onOpenTemplates}>
-          周期账单 · {dueBillCount} 项待确认
-        </Button>}
+        />}
+        <button type="button" className="journal-budget" onClick={onOpenBudget} data-exceeded={budgetExceeded}>
+          <span className="budget-icon"><ChartPie size={19} /></span>
+          <span className="budget-summary">
+            <strong>本月预算</strong>
+            {budget && budgetProgress && <small>已用 {formatMoney(budgetProgress.spent)} / {formatMoney(budget.amount)}</small>}
+            {!budget && categoryBudgetCount > 0 && <small>已设置 {categoryBudgetCount} 项分类预算</small>}
+          </span>
+          <span className="budget-link">
+            {budgetProgress ? `${budgetExceeded ? '超出' : '剩余'} ${formatMoney(Math.abs(budgetProgress.remaining))}` : categoryBudgetCount ? '查看' : '去设置'}
+            <ChevronRight size={16} />
+          </span>
+          {budgetProgress && <span className="budget-meter">
+            <span className="budget-track"><span style={{ width: `${budgetBarPercentage}%` }} /></span>
+            {budgetProgress.percentage.toFixed(0)}%
+          </span>}
+        </button>
+        {dueBillCount > 0 && <button type="button" className="journal-reminders" onClick={onOpenTemplates}>
+          <Repeat2 size={16} aria-hidden />周期账单 · {dueBillCount} 项待确认<ChevronRight size={16} />
+        </button>}
       </>}>
-        <Group gap="xs" px="xs" wrap="nowrap">
-          <Title order={3} size="h5">{Number(month.slice(5))}月流水</Title>
-          <Text size="xs" c="dimmed">{transactionCount} 笔</Text>
-          <Button ml="auto" variant="subtle" color="gray" size="sm" leftSection={<Search size={16} aria-hidden />} onClick={onOpenSearch}>搜索</Button>
-        </Group>
-        {groups.length === 0 ? (
-          <Group py="lg" px="xs" justify="space-between" gap="md" wrap="nowrap">
-            <Box>
-              <Text size="sm" fw={650}>本月暂无流水</Text>
-              <Text mt={2} size="xs" c="dimmed">记下的收支会出现在这里</Text>
-            </Box>
-            <Button flex="0 0 auto" px={0} size="compact-sm" variant="transparent" rightSection={<ArrowRight size={14} />} onClick={onCreate}>记一笔</Button>
-          </Group>
-        ) : (
-          <TransactionGroups groups={groups} onOpen={onOpen} />
+        <div className="journal-list-heading">
+          <h2>{monthNumber}月流水</h2><span>{transactionCount} 笔</span>
+          <button type="button" onClick={onOpenSearch}><Search size={17} />搜索</button>
+        </div>
+        {groups.length ? <TransactionGroups groups={groups} onOpen={onOpen} /> : (
+          <div className="journal-empty">
+            <img src="/ledger-notes.svg" alt="" width="156" height="98" />
+            <h3>本月暂无流水</h3>
+            <p>记下的收支会出现在这里</p>
+            <button type="button" onClick={onCreate}><Plus size={17} />记一笔</button>
+          </div>
         )}
-    </PageLayout>
+      </PageLayout>
+    </div>
   )
-  
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {

@@ -6,10 +6,10 @@ import { combineDateWithTime, isSupportedOccurredAt, todayInputValue } from '../
 import { formatMoney, fromCents, parseAmountExpression, toCents } from '../lib/money'
 import { AmountInput, AmountKeyboard } from './AmountInput'
 import { CategoryPicker } from './CategoryPicker'
-import { Alert, Box, Button, Divider, Flex, Group, Paper, SegmentedControl, Select, Stack, Switch, Textarea, TextInput } from '@mantine/core'
+import { Alert, Flex, SegmentedControl, Select, Switch, Textarea } from '@mantine/core'
 import { showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
-import { Repeat2 } from 'lucide-react'
+import { CalendarDays, NotebookTabs, PenLine } from 'lucide-react'
 
 const defaultCategoryByType = { expense: expenseCategories[0], income: incomeCategories[0] }
 
@@ -127,53 +127,44 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
 
   return (
     <Flex component="form" id={id} direction="column" h="100%" mih={0} style={{ overflow: 'hidden' }} onSubmit={handleSubmit}>
-      <SegmentedControl
-        disabled={busy}
-        w={176}
-        mx="auto"
-        mb="xs"
-        value={type}
-        data={[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }]}
-        onChange={(value) => setType(value as TransactionType)}
-      />
+      <div className="entry-toolbar" data-type={type}>
+        <SegmentedControl
+          disabled={busy}
+          value={type}
+          aria-label="收支类型"
+          data={[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }]}
+          onChange={(value) => setType(value as TransactionType)}
+        />
+        {onOpenTemplates && <button type="button" disabled={busy} onClick={() => onOpenTemplates(occurredAt)}>
+          <NotebookTabs size={16} aria-hidden />{templates.length ? '管理模板' : '账单模板'}
+        </button>}
+      </div>
 
-      <Stack ref={scrollContainerRef} flex={1} mih={0} gap="xs" px="md" pb="md" style={{ overflowX: 'hidden', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+      <div className="entry-scroll" ref={scrollContainerRef}>
         {reminderLabel && <Alert color="orange" variant="light" p="xs">{reminderLabel}</Alert>}
-        {!initialTransaction && !reminderLabel && (onOpenTemplates || templates.length > 0) && <Group gap="xs" wrap="nowrap">
-          {templates.length > 0 && <Select
-            flex={1}
-            miw={0}
-            size="sm"
-            aria-label="套用账单模板"
-            placeholder="套用账单模板"
-            value={null}
-            data={templates.map((template) => ({ value: template.id, label: `${template.name} · ${template.type === 'income' ? '收入' : '支出'} ${formatMoney(template.amount)}` }))}
-            disabled={busy}
-            onChange={applyTemplate}
-          />}
-          {onOpenTemplates && <Button type="button" variant="light" fullWidth={!templates.length} disabled={busy} leftSection={<Repeat2 size={16} aria-hidden />} onClick={() => onOpenTemplates(occurredAt)}>
-            {templates.length ? '管理模板' : '账单模板'}
-          </Button>}
-        </Group>}
+        {!initialTransaction && !reminderLabel && templates.length > 0 && <Select
+          size="sm"
+          aria-label="套用账单模板"
+          placeholder="套用账单模板"
+          value={null}
+          data={templates.map((template) => ({ value: template.id, label: `${template.name} · ${template.type === 'income' ? '收入' : '支出'} ${formatMoney(template.amount)}` }))}
+          disabled={busy}
+          onChange={applyTemplate}
+        />}
         <AmountInput value={amount} onActivateKeyboard={showKeyboard} />
 
         <CategoryPicker disabled={busy} categories={categories} value={category} onChange={(value) => setSelectedCategories({ ...selectedCategories, [type]: value })} />
 
-        <Paper p="md" style={{ scrollMarginBottom: 16 }}>
-          <Stack gap="md">
-            <TextInput
-              disabled={busy}
-              label="日期"
-              type="date"
-              value={occurredAt}
-              max={maxDate}
-              onFocus={handleNativeFieldFocus}
-              onBlur={handleNativeFieldBlur}
-              onChange={(event) => setOccurredAt(event.target.value)}
-            />
-            {type === 'expense' && (
-              <>
-                <Divider />
+        <section className="entry-fields">
+          <label className="entry-field">
+            <CalendarDays size={17} aria-hidden />日期
+            <input disabled={busy} type="date" value={occurredAt} max={maxDate} onFocus={handleNativeFieldFocus} onBlur={handleNativeFieldBlur} onChange={(event) => setOccurredAt(event.target.value)} />
+          </label>
+          <div className="entry-field">
+            <label htmlFor={`${id}-note`}><PenLine size={17} aria-hidden />备注</label>
+            <Textarea id={`${id}-note`} flex={1} miw={0} variant="unstyled" placeholder="添加备注" disabled={busy} value={note} autosize minRows={1} maxRows={3} onFocus={handleNativeFieldFocus} onBlur={handleNativeFieldBlur} onChange={(event) => setNote(event.target.value)} />
+          </div>
+          {type === 'expense' && (
             <Switch
               disabled={busy}
               checked={includeInBudget}
@@ -182,27 +173,20 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
               label="计入日常消费"
               description="关闭后仍会记账并减少可支配金额，但不进入日常消费和预算"
               labelPosition="left"
-              w="100%"
             />
-              </>
-            )}
-            <Divider />
-            <Textarea disabled={busy} label="备注" value={note} autosize minRows={2} maxRows={3} onFocus={handleNativeFieldFocus} onBlur={handleNativeFieldBlur} onChange={(event) => setNote(event.target.value)} />
-            {!initialTransaction && !reminderLabel && <Switch disabled={busy} label="保存后继续记账" checked={continueEntry} onChange={(event) => setContinueEntry(event.currentTarget.checked)} />}
-          </Stack>
-        </Paper>
-      </Stack>
+          )}
+          {!initialTransaction && !reminderLabel && <Switch disabled={busy} label="保存后继续记账" labelPosition="left" checked={continueEntry} onChange={(event) => setContinueEntry(event.currentTarget.checked)} />}
+        </section>
+      </div>
 
       {showAmountKeyboard && (
-        <Box bg="var(--book-surface)" pb="env(safe-area-inset-bottom)" style={{ flexShrink: 0 }}>
-          <AmountKeyboard
-            disabled={busy}
-            value={amount}
-            onChange={setAmount}
-            onDismiss={() => setShowAmountKeyboard(false)}
-            onSubmit={() => document.getElementById(id)?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))}
-          />
-        </Box>
+        <AmountKeyboard
+          disabled={busy}
+          value={amount}
+          onChange={setAmount}
+          onDismiss={() => setShowAmountKeyboard(false)}
+          onSubmit={() => document.getElementById(id)?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))}
+        />
       )}
     </Flex>
   )

@@ -1,35 +1,18 @@
 :root {
-  /* 品牌墨黑，取自开屏 logo；深色模式下反转为浅色以保证可读性 */
-  --book-ink: #111827;
-  --book-bg: #f5f6f8;
-  --book-surface: #ffffff;
-  --book-surface-muted: #f1f3f6;
-  --book-text: #1f2429;
-  --book-muted: #6f757d;
-  --book-border: #e3e6ea;
-  --book-ledger-start: #f2f5f9;
-  --book-ledger-middle: #ffffff;
-  --book-ledger-end: #faf8f4;
-  --book-panel: rgb(255 255 255 / 72%);
-  --book-shadow: rgb(17 24 39 / 6%);
+  --book-ink: var(--accent);
+  --book-bg: var(--canvas);
+  --book-surface: var(--paper);
+  --book-surface-muted: var(--wash);
+  --book-text: var(--ink);
+  --book-muted: var(--muted);
+  --book-border: var(--rule);
+  --book-shadow: rgb(79 59 30 / 9%);
   color-scheme: light;
 }
 
 :root[data-mantine-color-scheme='dark'] {
-  --book-ink: #d8e0ea;
-  --book-bg: #12151a;
-  --book-surface: #1b1f26;
-  --book-surface-muted: #252a32;
-  --book-text: #e8ebf0;
-  --book-muted: #a1a8b3;
-  --book-border: #30363f;
-  --book-ledger-start: #171b22;
-  --book-ledger-middle: #1b1f26;
-  --book-ledger-end: #211f1b;
-  --book-panel: rgb(27 31 38 / 82%);
   --book-shadow: rgb(0 0 0 / 24%);
-  /* 深色模式下主色为浅色，Mantine 的滑块默认是白色，需反转为深色才看得出对比 */
-  --switch-thumb-bg: #111827;
+  --switch-thumb-bg: var(--canvas);
   color-scheme: dark;
 }
 :root,
@@ -73,12 +56,6 @@ button {
   overflow: visible;
 }
 
-.ledger-surface {
-  background: linear-gradient(135deg, var(--book-ledger-start) 0%, var(--book-ledger-middle) 58%, var(--book-ledger-end) 100%);
-  border: 1px solid var(--book-border);
-  box-shadow: 0 8px 24px var(--book-shadow);
-}
-
 .ledger-metric-link {
   display: flex;
   align-items: center;
@@ -100,8 +77,7 @@ button {
   min-width: 0;
   min-height: 44px;
   padding: 4px 2px;
-  border-radius: 8px;
-  background: var(--book-surface-muted);
+  background: transparent;
   color: inherit;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
@@ -111,18 +87,11 @@ button {
   box-shadow: inset 0 0 0 1px var(--book-border);
 }
 
-.ledger-panel {
-  background: var(--book-panel);
-  border: 1px solid var(--book-border);
-  border-radius: 12px;
-}
-
 .local-storage-card {
   padding: 14px;
-  background: var(--book-panel);
+  background: var(--canvas);
   border: 1px solid var(--book-border);
   border-radius: 14px;
-  box-shadow: 0 6px 18px var(--book-shadow);
 }
 
 .local-storage-card__icon {
@@ -158,25 +127,13 @@ button {
   background: var(--book-surface-muted);
 }
 
-.bottom-nav-item {
-  position: relative;
-  border-radius: 10px;
-}
-
-.bottom-nav-item[data-active='true'] {
-  background: var(--book-surface-muted);
-}
-
 .book-app-enter {
   animation: book-app-enter 260ms ease-out both;
 }
 
 body,
-.ledger-surface,
-.ledger-panel,
 .local-storage-card,
-.local-storage-card__icon,
-.bottom-nav-item {
+.local-storage-card__icon {
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
@@ -197,11 +154,8 @@ body,
   }
 
   body,
-  .ledger-surface,
-  .ledger-panel,
   .local-storage-card,
-  .local-storage-card__icon,
-  .bottom-nav-item {
+  .local-storage-card__icon {
     transition: none;
   }
 }

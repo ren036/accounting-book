@@ -5,13 +5,15 @@ import { Notifications } from '@mantine/notifications'
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
 import { App } from './App'
-import { bookTheme } from './theme'
+import { bookTheme, syncThemeColor } from './theme'
 import './styles.css'
+import './journal.css'
 
 const colorSchemeManager = localStorageColorSchemeManager({
   key: 'accounting-book-color-scheme',
 })
 
+syncThemeColor()
 createRoot(document.getElementById('root')!).render(
   <MantineProvider theme={bookTheme} defaultColorScheme="light" colorSchemeManager={colorSchemeManager}>
     <ModalsProvider>

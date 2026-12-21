@@ -1,11 +1,11 @@
-import { ActionIcon, Box, Group, SegmentedControl, Title } from "@mantine/core";
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { ActionIcon, SegmentedControl } from "@mantine/core";
+import { Eye, EyeOff, WalletCards } from 'lucide-react';
 import type { CategoryBudget, MonthlyBudget } from "../domain/budget";
 import type { SavingsBucket, SavingsMovement } from "../domain/savings";
 import type { Transaction } from "../domain/transaction";
 import { BudgetPage } from "./BudgetPage";
 import { SavingsPage } from "./SavingsPage";
-import { PageLayout } from "../ui/layout";
+import { PageHeading, PageLayout } from "../ui/layout";
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import type { LedgerMutation } from '../context/AppDataContext';
 
@@ -38,11 +38,15 @@ export function FundsPage(props: FundsPageProps) {
   return (
     <PageLayout scrollId={tab === 'savings' ? 'funds:savings' : `funds:budget:${budgetMonth}`} header={
       <>
-        <Group justify="space-between" wrap="nowrap">
-          {props.onBack ? <ActionIcon color="dark" variant="subtle" size="lg" aria-label="返回" onClick={props.onBack}><ArrowLeft size={22} /></ActionIcon> : <Box w={36} aria-hidden />}
-          <Title order={2} size="h4">资金</Title>
-          {tab === 'savings' ? <ActionIcon color="gray" variant="subtle" size="lg" disabled={busy} aria-label={props.amountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(props.onToggleAmountsHidden)}>{props.amountsHidden ? <EyeOff size={18} /> : <Eye size={18} />}</ActionIcon> : <Box w={36} aria-hidden />}
-        </Group>
+        <PageHeading title="资金" icon={WalletCards} onBack={props.onBack}>
+          {tab === 'savings' && (
+            <ActionIcon variant="subtle" size="lg" disabled={busy}
+              aria-label={props.amountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'}
+              onClick={() => void run(props.onToggleAmountsHidden)}>
+              {props.amountsHidden ? <EyeOff size={20} /> : <Eye size={20} />}
+            </ActionIcon>
+          )}
+        </PageHeading>
         <SegmentedControl
           fullWidth
           aria-label="资金功能"

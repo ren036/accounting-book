@@ -3,16 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#f5f6f8" />
+    <meta name="theme-color" content="#f8f4ee" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>记账本</title>
+    <link rel="stylesheet" href="/src/palettes.css" />
     <script>
       try {
         const scheme = localStorage.getItem('accounting-book-color-scheme') === 'dark' ? 'dark' : 'light'
         document.documentElement.dataset.mantineColorScheme = scheme
-        document.documentElement.style.colorScheme = scheme
-        document.querySelector('meta[name="theme-color"]').content = scheme === 'dark' ? '#12151a' : '#f5f6f8'
+        document.documentElement.dataset.palette = localStorage.getItem('accounting-book-palette') || 'coffee'
       } catch (error) {
         document.documentElement.dataset.mantineColorScheme = 'light'
       }
@@ -27,12 +27,7 @@
 
       html,
       body {
-        background: #f5f6f8;
-      }
-
-      html[data-mantine-color-scheme='dark'],
-      html[data-mantine-color-scheme='dark'] body {
-        background: #12151a;
+        background: var(--canvas);
       }
 
       .app-boot {
@@ -42,7 +37,7 @@
         place-content: center;
         justify-items: center;
         gap: 14px;
-        color: #1f2429;
+        color: var(--ink);
         font-family: "Noto Sans SC", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, sans-serif;
       }
 
@@ -52,7 +47,7 @@
         height: 58px;
         place-items: center;
         border-radius: 18px;
-        background: #111827;
+        background: var(--binding);
         color: white;
         font-size: 27px;
         font-weight: 800;
@@ -65,16 +60,6 @@
         letter-spacing: 0.08em;
       }
 
-      html[data-mantine-color-scheme='dark'] .app-boot {
-        color: #e8ebf0;
-      }
-
-      /* 深色模式下把开屏 logo 反转为浅底深字，否则墨黑在深色背景上不可见 */
-      html[data-mantine-color-scheme='dark'] .app-boot__mark {
-        background: #cbd5e1;
-        color: #111827;
-        box-shadow: 0 10px 28px rgb(0 0 0 / 32%);
-      }
     </style>
   </head>
   <body>

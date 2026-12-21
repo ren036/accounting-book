@@ -1,9 +1,10 @@
-import { ActionIcon, Box, Button, Divider, Group, Paper, Stack, Text, Title } from '@mantine/core'
+import { ActionIcon, Box, Button, Divider, Group, Paper, Stack, Text } from '@mantine/core'
 import { CategoryEmoji } from '../components/CategoryEmoji'
 import type { Transaction } from '../domain/transaction'
 import { getTransactionNoteDisplay } from '../domain/transaction'
 import { formatMoney } from '../lib/money'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
+import { PageHeading } from '../ui/layout'
 import { confirmAction } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 
@@ -18,6 +19,7 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
   const { busy, run } = useAsyncAction()
   const isIncome = transaction.type === 'income'
   const note = getTransactionNoteDisplay(transaction.note)
+  const amount = `${isIncome ? '+' : '-'}${formatMoney(transaction.amount)}`
 
   async function handleDelete() {
     const confirmed = await confirmAction({
@@ -31,37 +33,33 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
   }
 
   return (
-    <Box component="section" p="md">
-      <Group justify="space-between" mb="md">
-        <ActionIcon color="dark" variant="subtle" size="lg" aria-label="返回" onClick={onBack}>
-          <ArrowLeft size={22} />
-        </ActionIcon>
-        <Title order={2} size="h4">账单详情</Title>
+    <Box component="section" className="journal-page">
+      <PageHeading title="账单详情" onBack={onBack}>
         <ActionIcon disabled={busy} color="red" variant="subtle" size="lg" aria-label="删除账单" onClick={() => void run(handleDelete)}>
           <Trash2 size={21} />
         </ActionIcon>
-      </Group>
+      </PageHeading>
 
-      <Paper component="article" p="lg">
+      <Paper className="journal-receipt" component="article" p="lg" mt="md">
         <Stack gap="xl">
           <Stack align="center" gap={6} py="sm">
-          <Group gap="xs">
-            <CategoryEmoji category={transaction.category} />
-            {transaction.category}
-          </Group>
-          <Text fw={600} fz={38} c={isIncome ? 'teal.7' : undefined}>
-            {isIncome ? '+' : '-'}{formatMoney(transaction.amount)}
-          </Text>
-          <Text size="sm" c="dimmed">{isIncome ? '收入' : '支出'}</Text>
+            <Group gap="xs">
+              <CategoryEmoji category={transaction.category} />
+              {transaction.category}
+            </Group>
+            <Text className="printed-amount" style={{ '--digits': amount.length }} c={isIncome ? 'teal.7' : 'red.6'}>
+              {amount}
+            </Text>
+            <Text size="sm" c="dimmed">{isIncome ? '收入' : '支出'}</Text>
           </Stack>
 
-        <Stack component="dl" gap={0} m={0}>
-          <DetailRow label="日期" value={transaction.occurredAt.slice(0, 10)} />
-          <DetailRow label="备注" value={note ?? '无备注'} />
-          {!isIncome && <DetailRow label="日常消费" value={transaction.includeInBudget !== false ? '计入' : '不计入（非日常支出）'} />}
-        </Stack>
+          <Stack component="dl" gap={0} m={0}>
+            <DetailRow label="日期" value={transaction.occurredAt.slice(0, 10)} />
+            <DetailRow label="备注" value={note ?? '无备注'} />
+            {!isIncome && <DetailRow label="日常消费" value={transaction.includeInBudget !== false ? '计入' : '不计入（非日常支出）'} />}
+          </Stack>
 
-        <Button variant="outline" type="button" onClick={onEdit}>编辑</Button>
+          <Button type="button" onClick={onEdit}>编辑</Button>
         </Stack>
       </Paper>
     </Box>
@@ -71,10 +69,10 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <>
-      <Divider />
+      <Divider variant="dashed" />
       <Group justify="space-between" gap="xl" py="md" wrap="nowrap">
-        <Text component="dt">{label}</Text>
-        <Text component="dd" ta="right" m={0}>{value}</Text>
+        <Text component="dt" c="dimmed" style={{ flexShrink: 0 }}>{label}</Text>
+        <Text component="dd" style={{ overflowWrap: 'anywhere' }} ta="right" m={0}>{value}</Text>
       </Group>
     </>
   )

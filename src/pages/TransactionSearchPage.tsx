@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ActionIcon, Alert, Box, Button, Drawer, Group, NativeSelect, Paper, SegmentedControl, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
-import { ArrowLeft, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ActionIcon, Alert, Box, Button, Drawer, Group, NativeSelect, Paper, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
+import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { expenseCategories, incomeCategories } from '../domain/categories'
 import { groupTransactionsByDay } from '../domain/summary'
@@ -9,7 +9,7 @@ import { countSearchFilters, defaultSearchFilters, filterSearchTransactions, sum
 import { currentYear } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { balanceColor, EmptyState, SummaryMetric } from '../ui/display'
-import { PageLayout } from '../ui/layout'
+import { PageHeading, PageLayout } from '../ui/layout'
 
 type TransactionSearchPageProps = {
   transactions: Transaction[]
@@ -58,11 +58,7 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
   return (
     <>
       <PageLayout gap="sm" headerGap="sm" contentGap="sm" paddingTop="xs" scrollId={scrollId} header={<>
-        <Group justify="space-between" wrap="nowrap">
-          <ActionIcon color="dark" variant="subtle" size="lg" aria-label="返回" onClick={onBack}><ArrowLeft size={22} /></ActionIcon>
-          <Title order={2} size="h4">搜索账单</Title>
-          <Box w={36} aria-hidden="true" />
-        </Group>
+        <PageHeading title="搜索账单" onBack={onBack} />
         <TextInput
           aria-label="搜索账单"
           leftSection={<Search aria-hidden="true" size={19} strokeWidth={2.2} />}
@@ -76,7 +72,7 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
           <Button variant="light" px="sm" leftSection={<SlidersHorizontal size={16} />} onClick={() => { setDraft({ ...filters }); setFilterOpen(true) }}>筛选{filterCount ? ` (${filterCount})` : ''}</Button>
         </Group>
         <Text size="xs" c="dimmed" lineClamp={2}>{conditionText}</Text>
-        <Paper p="sm" aria-label="筛选结果合计">
+        <Paper className="journal-summary" p="sm" aria-label="筛选结果合计">
           <SimpleGrid cols={3} spacing="xs">
             <SummaryMetric label="收入合计" value={formatMoney(summary.income)} color="teal.7" />
             <SummaryMetric label="支出合计" value={formatMoney(summary.expense)} />
@@ -91,7 +87,7 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
         {groups.length === 0 ? <EmptyState>{query.trim() || filterCount ? '没有找到符合条件的账单' : '还没有账单'}</EmptyState> : <TransactionGroups groups={groups} onOpen={onOpen} />}
       </PageLayout>
 
-      <Drawer opened={filterOpen} onClose={() => setFilterOpen(false)} title="筛选账单" position="bottom" size="85%">
+      <Drawer opened={filterOpen} onClose={() => setFilterOpen(false)} title="筛选账单">
         <Stack component="form" gap="md" pb="env(safe-area-inset-bottom)" onSubmit={(event) => {
           event.preventDefault()
           if (draftError) return

@@ -58,17 +58,16 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
 
   return (
     <PageLayout gap="xs" headerGap="xs" contentGap="sm" paddingTop="xs" header={<>
-        <Group justify="space-between" wrap="nowrap">
-          <ActionIcon color="dark" variant="subtle" size="lg" aria-label="返回" onClick={onBack}><ArrowLeft size={22} /></ActionIcon>
+        <Group className="month-heading" gap="xs" wrap="nowrap">
+          <ActionIcon variant="subtle" size="lg" aria-label="返回" onClick={onBack}><ArrowLeft size={22} /></ActionIcon>
           <Select
-            w={210}
+            w={216} variant="unstyled"
             aria-label="选择账单月份"
             value={month}
             data={selectableMonths.map((value) => ({ value, label: `${value.replace('-', '年')}月账单` }))}
             onChange={(value) => value && onChangeMonth(value)}
             allowDeselect={false}
           />
-          <Box w={36} aria-hidden="true" />
         </Group>
 
         <SegmentedControl
@@ -78,7 +77,7 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
           value={expenseScope}
           onChange={(value) => onExpenseScopeChange(value as TransactionScope)}
         />
-        <Paper p="sm"><SimpleGrid cols={daily ? 4 : 3} spacing="xs">
+        <Paper className="journal-summary" p="sm"><SimpleGrid cols={daily ? 4 : 3} spacing="xs">
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
           <SummaryMetric label={daily ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
           {daily && <SummaryMetric label="日常结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />}

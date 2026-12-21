@@ -7,27 +7,27 @@ import {
 type CategoryVisual = { icon: LucideIcon; color: string; background: string }
 type CategoryEmojiProps = { category: string; size?: number; color?: string }
 
-const fallback: CategoryVisual = { icon: CircleEllipsis, color: '#6f727c', background: '#f0f1f4' }
+const fallback: CategoryVisual = { icon: CircleEllipsis, color: '#867d6d', background: '#eee9dc' }
 
 const visuals: Record<string, CategoryVisual> = {
-  餐饮: { icon: Utensils, color: '#f97316', background: '#fff2e8' },
-  购物: { icon: ShoppingBag, color: '#8b5cf6', background: '#f3efff' },
-  娱乐: { icon: Gamepad2, color: '#ec4899', background: '#fff0f7' },
-  通讯: { icon: MessageSquareMore, color: '#0ea5e9', background: '#eaf7fd' },
-  住房: { icon: House, color: '#07a86b', background: '#eaf9f1' },
-  交通: { icon: Bus, color: '#3b82f6', background: '#edf5ff' },
-  医疗: { icon: HeartPulse, color: '#ef4444', background: '#fff0f0' },
-  学习: { icon: BookOpen, color: '#6366f1', background: '#f0f1ff' },
-  转账: { icon: Send, color: '#14b8a6', background: '#eafaf8' },
-  旅行: { icon: Plane, color: '#0284c7', background: '#eaf7ff' },
-  人情: { icon: HandCoins, color: '#eab308', background: '#fff9df' },
-  借出: { icon: WalletCards, color: '#f43f5e', background: '#fff0f3' },
-  工资: { icon: BriefcaseBusiness, color: '#07a86b', background: '#eaf9f1' },
-  奖金: { icon: Gift, color: '#f97316', background: '#fff2e8' },
-  兼职: { icon: WalletCards, color: '#3b82f6', background: '#edf5ff' },
-  红包: { icon: Gift, color: '#ef4444', background: '#fff0f0' },
-  利息: { icon: Landmark, color: '#8b5cf6', background: '#f3efff' },
-  投资: { icon: TrendingUp, color: '#07a86b', background: '#eaf9f1' },
+  餐饮: { icon: Utensils, color: '#b77145', background: '#f5e5d3' },
+  购物: { icon: ShoppingBag, color: '#92819b', background: '#ede7ef' },
+  娱乐: { icon: Gamepad2, color: '#bb797b', background: '#f5e1df' },
+  通讯: { icon: MessageSquareMore, color: '#689395', background: '#dbeae8' },
+  住房: { icon: House, color: '#67805a', background: '#e4ebdb' },
+  交通: { icon: Bus, color: '#617f9a', background: '#e1e9ef' },
+  医疗: { icon: HeartPulse, color: '#b35646', background: '#f5e3d6' },
+  学习: { icon: BookOpen, color: '#7978a1', background: '#e8e6f0' },
+  转账: { icon: Send, color: '#558877', background: '#e1ece5' },
+  旅行: { icon: Plane, color: '#537b86', background: '#dfeaec' },
+  人情: { icon: HandCoins, color: '#b38a42', background: '#f6ecd2' },
+  借出: { icon: WalletCards, color: '#9d6260', background: '#f1e0df' },
+  工资: { icon: BriefcaseBusiness, color: '#67805a', background: '#e4ebdb' },
+  奖金: { icon: Gift, color: '#b77145', background: '#f5e5d3' },
+  兼职: { icon: WalletCards, color: '#617f9a', background: '#e1e9ef' },
+  红包: { icon: Gift, color: '#b35646', background: '#f5e3d6' },
+  利息: { icon: Landmark, color: '#92819b', background: '#ede7ef' },
+  投资: { icon: TrendingUp, color: '#558877', background: '#e1ece5' },
   其他: fallback,
 }
 

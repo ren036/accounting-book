@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { ActionIcon, Badge, Box, Button, Group, Paper, Stack, Text, Title } from '@mantine/core'
-import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ActionIcon, Badge, Box, Button, Group, Paper, Stack, Text } from '@mantine/core'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { BillTemplateEditor } from '../components/BillTemplateEditor'
 import type { LedgerMutation } from '../context/AppDataContext'
 import { dueReminderDate, nextReminderDate, reminderFrequencyLabels, type BillTemplate } from '../domain/templates'
@@ -10,7 +10,7 @@ import { deleteBillTemplate, setBillReminderPaused, skipBillReminder } from '../
 import { formatMoney } from '../lib/money'
 import { EmptyState } from '../ui/display'
 import { confirmAction, showMessage } from '../ui/feedback'
-import { PageLayout } from '../ui/layout'
+import { PageHeading, PageLayout } from '../ui/layout'
 
 type BillTemplatesPageProps = {
   templates: BillTemplate[]
@@ -38,11 +38,9 @@ export function BillTemplatesPage({ templates, mutateLedger, onBack, onUse }: Bi
 
   return <>
     <PageLayout header={
-      <Group justify="space-between" gap="xs" wrap="nowrap">
-        <ActionIcon size="lg" color="dark" variant="subtle" aria-label="返回" onClick={onBack}><ArrowLeft size={22} /></ActionIcon>
-        <Title order={2} size="h4">账单模板</Title>
+      <PageHeading title="账单模板" onBack={onBack}>
         <Button variant="light" size="compact-sm" leftSection={<Plus size={16} aria-hidden />} disabled={busy} onClick={() => setEditor({ template: null })}>新建</Button>
-      </Group>
+      </PageHeading>
     }>
       {rows.length === 0 ? <EmptyState>还没有模板。可将房租、工资或订阅设为周期账单。</EmptyState> : rows.map(({ template, due }) => {
         const reminder = template.reminder

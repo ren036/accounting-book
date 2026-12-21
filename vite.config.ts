@@ -21,13 +21,13 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       disable: mode === 'android',
       registerType: 'prompt',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'grain.svg', 'ledger-notes.svg', 'ledger-savings.svg'],
       manifest: {
         name: '记账本',
         short_name: '记账本',
         description: '个人离线记账本',
-        theme_color: '#111827',
-        background_color: '#f5f6f8',
+        theme_color: '#f8f4ee',
+        background_color: '#f8f4ee',
         display: 'standalone',
         start_url: '/',
         icons: [

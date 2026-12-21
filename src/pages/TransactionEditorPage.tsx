@@ -1,4 +1,3 @@
-import { Button, Flex, Group, Title } from '@mantine/core'
 import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
 import type { BillTemplate, TemplateFields } from '../domain/templates'
 import { TransactionForm } from '../components/TransactionForm'
@@ -35,12 +34,12 @@ export function TransactionEditorPage({
 }: TransactionEditorPageProps) {
   const [saving, setSaving] = useState(false)
   return (
-    <Flex component="section" direction="column" h="100%" mih={0} style={{ overflow: 'hidden' }}>
-      <Group justify="space-between" px="md" py="xs" wrap="nowrap">
-        <Button disabled={saving} variant="transparent" aria-label="取消" onClick={onCancel}>取消</Button>
-        <Title order={2} size="h4">{title}</Title>
-        <Button loading={saving} variant="transparent" type="submit" form={formId} aria-label="保存">保存</Button>
-      </Group>
+    <section className="journal journal-editor">
+      <header className="entry-heading">
+        <button type="button" disabled={saving} onClick={onCancel}>取消</button>
+        <h1>{title}</h1>
+        <button type="submit" form={formId} aria-label="保存" disabled={saving}>{saving ? '保存中' : '保存'}</button>
+      </header>
       <TransactionForm
         id={formId}
         viewportHeight={viewportHeight}
@@ -54,6 +53,6 @@ export function TransactionEditorPage({
         onSubmit={onSubmit}
         onSubmittingChange={setSaving}
       />
-    </Flex>
+    </section>
   )
 }

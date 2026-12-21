@@ -132,6 +132,40 @@ async function chooseImportFile(file: File) {
   })
 }
 
+describe('journal palettes', () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.palette
+    localStorage.removeItem('accounting-book-palette')
+  })
+
+  it('keeps the selected palette across pages and display modes', async () => {
+    await openButton('设置')
+    const selected = () => container.querySelector<HTMLInputElement>('input[name=palette]:checked')?.value
+    expect(selected()).toBe('coffee')
+    for (const [label, id] of [['焦糖橘', 'caramel'], ['极简墨黑', 'graphite'], ['莫兰迪紫', 'mauve'], ['奶咖复古', 'coffee'], ['雾霾蓝', 'mist']]) {
+      await selectOption(label)
+      expect(selected()).toBe(id)
+      expect(document.documentElement.dataset.palette).toBe(id)
+      expect(localStorage.getItem('accounting-book-palette')).toBe(id)
+    }
+    await selectOption('暗色')
+    await openButton('首页')
+    expect(document.documentElement.dataset.palette).toBe('mist')
+    await openButton('设置')
+    await selectOption('明亮')
+    expect(selected()).toBe('mist')
+  })
+
+  it('still switches palettes when browser storage is blocked', async () => {
+    await openButton('设置')
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    await selectOption('极简墨黑')
+    expect(document.documentElement.dataset.palette).toBe('graphite')
+    expect(container.textContent).toContain('无法保存配色')
+    write.mockRestore()
+  })
+})
+
 describe('new entries', () => {
   it('starts with default categories and does not suggest past notes', async () => {
     transactions.unshift(

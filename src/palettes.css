@@ -1,0 +1,222 @@
+/* Apply before React mounts. Each notebook preview also has a data-palette
+   so the landscape uses its own sky, hills and foreground colours. */
+:root, [data-palette="coffee"] {
+  --canvas: #f9f3ea;
+  --paper: #fffdf8;
+  --wash: #f2e6d8;
+  --rule: #e5d5c4;
+  --ink: #422f26;
+  --muted: #796152;
+  --accent: #824d31;
+  --binding: #865337;
+  --cover: #f3dfc5;
+  --highlight: #8e491c;
+  --secondary: #416777;
+  --foil: #e6ab64;
+
+  --stars: none;
+  --sky: #ebbf8f;
+  --horizon: #fff1d6;
+  --sun: #ef9854;
+  --haze: #dec499;
+  --hills: #b7b28b;
+  --slope: #939778;
+  --fields: #eace8b;
+  --grass: #ccaa73;
+  --trees: #858762;
+  --forest: #525f4a;
+  --roof: #b45539;
+}
+
+[data-palette="caramel"] {
+  --canvas: #fff5e9;
+  --paper: #fffdf8;
+  --wash: #f9e6d4;
+  --rule: #efd2b9;
+  --ink: #4f2c20;
+  --muted: #835f4f;
+  --accent: #a3451c;
+  --binding: #b44c1d;
+  --cover: #ffdfbe;
+  --highlight: #9a4b17;
+  --secondary: #49658b;
+  --foil: #ffc260;
+
+  --stars: none;
+  --sky: #f7a375;
+  --horizon: #fff0bd;
+  --sun: #ffdf72;
+  --haze: #f6c58f;
+  --hills: #e69860;
+  --slope: #bf6847;
+  --fields: #f9cd72;
+  --grass: #eda451;
+  --trees: #a45134;
+  --forest: #633d38;
+  --roof: #b03924;
+}
+
+[data-palette="mist"] {
+  --canvas: #eef5fa;
+  --paper: #fbfdff;
+  --wash: #e0ecf5;
+  --rule: #cddfe9;
+  --ink: #243e53;
+  --muted: #516b80;
+  --accent: #325f87;
+  --binding: #3e6f97;
+  --cover: #d8ebf6;
+  --highlight: #99501b;
+  --secondary: #326977;
+  --foil: #ffc476;
+
+  --stars: none;
+  --sky: #8abede;
+  --horizon: #e8f5f8;
+  --sun: #ffb258;
+  --haze: #aacbd6;
+  --hills: #82aabd;
+  --slope: #668ba4;
+  --fields: #a6d8df;
+  --grass: #7cb7c7;
+  --trees: #4b8292;
+  --forest: #294e65;
+  --roof: #d97546;
+}
+
+[data-palette="mauve"] {
+  --canvas: #f7f2f9;
+  --paper: #fffcff;
+  --wash: #efe4f3;
+  --rule: #e4d3e9;
+  --ink: #49334f;
+  --muted: #745d7b;
+  --accent: #784b8d;
+  --binding: #835c95;
+  --cover: #efdef3;
+  --highlight: #a24063;
+  --secondary: #536299;
+  --foil: #f6b6bc;
+
+  --stars: none;
+  --sky: #b796cd;
+  --horizon: #ffd6ce;
+  --sun: #ffbc87;
+  --haze: #d6adbf;
+  --hills: #b493ba;
+  --slope: #926da3;
+  --fields: #edb9b0;
+  --grass: #d39cb1;
+  --trees: #976d91;
+  --forest: #594669;
+  --roof: #b55766;
+}
+
+[data-palette="graphite"] {
+  --canvas: #f6f3ec;
+  --paper: #fffef9;
+  --wash: #eee8dc;
+  --rule: #e0d8c9;
+  --ink: #202833;
+  --muted: #636058;
+  --accent: #26374a;
+  --binding: #222e3b;
+  --cover: #f1e4cc;
+  --highlight: #995411;
+  --secondary: #2e6381;
+  --foil: #ffca67;
+
+  --stars: block;
+  --sky: #1e2c46;
+  --horizon: #c68359;
+  --sun: #ffcf6d;
+  --haze: #b48d7c;
+  --hills: #7b8090;
+  --slope: #4a5c74;
+  --fields: #e2b36f;
+  --grass: #b07e47;
+  --trees: #4c6370;
+  --forest: #213347;
+  --roof: #cf6435;
+}
+
+:root {
+  --income: #346581;
+  --clay: #aa452e;
+  --clay-wash: #f9e3d6;
+  color-scheme: light;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --canvas: #281e1a;
+  --paper: #362a23;
+  --wash: #47362c;
+  --rule: #5d483b;
+  --ink: #fff1df;
+  --muted: #d2bba7;
+  --accent: #ffc88e;
+  --cover: #503828;
+  --highlight: #ffc782;
+  --secondary: #a7d6de;
+  --binding: #936040;
+  --income: #a9dafa;
+  --clay: #ffb197;
+  --clay-wash: #593e33;
+  color-scheme: dark;
+}
+
+[data-mantine-color-scheme="dark"][data-palette="caramel"] {
+  --canvas: #2d1e19;
+  --paper: #3b2921;
+  --wash: #4d3326;
+  --rule: #684632;
+  --ink: #fff0dc;
+  --muted: #ebc0a3;
+  --accent: #ffad73;
+  --cover: #592f1f;
+  --highlight: #ffca7a;
+  --secondary: #adcaf5;
+  --binding: #b54b1d;
+}
+
+[data-mantine-color-scheme="dark"][data-palette="mist"] {
+  --canvas: #17232f;
+  --paper: #213448;
+  --wash: #2d4459;
+  --rule: #405971;
+  --ink: #edf6ff;
+  --muted: #b2cce2;
+  --accent: #a3d5ff;
+  --cover: #284966;
+  --highlight: #ffcf90;
+  --secondary: #9fdee2;
+  --binding: #396d95;
+}
+
+[data-mantine-color-scheme="dark"][data-palette="mauve"] {
+  --canvas: #281f30;
+  --paper: #372940;
+  --wash: #493653;
+  --rule: #62496b;
+  --ink: #f9efff;
+  --muted: #d9beda;
+  --accent: #e2b6ff;
+  --cover: #513558;
+  --highlight: #ffc1d3;
+  --secondary: #bccaff;
+  --binding: #845a9b;
+}
+
+[data-mantine-color-scheme="dark"][data-palette="graphite"] {
+  --canvas: #141b25;
+  --paper: #202a36;
+  --wash: #303b49;
+  --rule: #435264;
+  --ink: #f7f2e6;
+  --muted: #c5cbd3;
+  --accent: #ffcf7c;
+  --cover: #303d51;
+  --highlight: #ffca63;
+  --secondary: #98d6ff;
+  --binding: #364964;
+}

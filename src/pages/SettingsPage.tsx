@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Box, Button, Divider, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
-import { HardDrive, Moon, Sun, Trash2 } from 'lucide-react'
+import { Alert, Box, Button, SimpleGrid, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
+import { Archive, Database, FileDown, FileUp, HardDrive, Moon, Palette, Settings, Sun, Trash2 } from 'lucide-react'
+import { PalettePicker } from './settings/PalettePicker'
+import { syncThemeColor } from '../theme'
+import { PageHeading } from '../ui/layout'
 import type { Transaction } from '../domain/transaction'
 import { serializeBackup, type BackupData } from '../lib/backup'
 import { createBackupFileName } from '../lib/backupFileName'
@@ -77,9 +80,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   function handleColorSchemeChange(value: string) {
     const nextColorScheme = value === 'dark' ? 'dark' : 'light'
     setColorScheme(nextColorScheme)
-    document.documentElement.style.colorScheme = nextColorScheme
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-      ?.setAttribute('content', nextColorScheme === 'dark' ? '#12151a' : '#f5f6f8')
+    syncThemeColor()
   }
 
   async function exportBackupFile(blob: Blob, extension: 'json' | 'xlsx', revision: number) {
@@ -192,81 +193,82 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   }
 
   return (
-    <Box component="section" p="md">
-      <Title order={2} size="h4" ta="center" mb="sm">设置</Title>
-      <Paper p="lg">
-        <Stack gap="md">
-        <Box>
-          <Text fw={700}>外观</Text>
-          <Text mt={4} mb="sm" size="sm" c="dimmed">选择记账本的显示主题</Text>
+    <Stack component="section" className="journal-page settings-page" gap="md">
+      <PageHeading title="设置" icon={Settings} />
+      <Paper className="appearance-sheet" p="md">
+        <Title order={3} size="h5"><Palette size={18} aria-hidden />外观</Title>
+        <Group className="display-mode" gap="xs" justify="space-between" wrap="nowrap">
+          <Text size="sm">显示模式</Text>
           <SegmentedControl
-            fullWidth
             value={colorScheme === 'dark' ? 'dark' : 'light'}
             onChange={handleColorSchemeChange}
             aria-label="显示主题"
             data={[
-              { value: 'light', label: <Group gap={6} justify="center"><Sun size={16} aria-hidden />明亮</Group> },
-              { value: 'dark', label: <Group gap={6} justify="center"><Moon size={16} aria-hidden />暗色</Group> },
+              { value: 'light', label: <Group gap={5} justify="center" wrap="nowrap"><Sun size={16} aria-hidden />明亮</Group> },
+              { value: 'dark', label: <Group gap={5} justify="center" wrap="nowrap"><Moon size={16} aria-hidden />暗色</Group> },
             ]}
           />
-        </Box>
+        </Group>
+        <PalettePicker />
+      </Paper>
 
-        <Divider />
+      <Paper className="storage-sheet" p="md">
+        <Title order={3} size="h5"><Database size={18} aria-hidden />数据与存储</Title>
+        <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
+        <LocalStorageCard info={localStorageInfo} />
+        {backupStatusUnavailable && <Text mt="sm" size="xs" c="dimmed">暂时无法读取备份状态</Text>}
+        {backupStatus && <Box mt="sm">
+          <Text size="sm">{backupStatus.lastExportAt ? `${usesAndroidBackupPicker ? '上次保存备份' : '上次发起导出'}：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
+          <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
+        </Box>}
+        <SimpleGrid className="export-actions" cols={2} spacing="xs" mt="md">
+          <Button variant="light" px="xs" leftSection={<Archive size={16} aria-hidden />} type="button" disabled={busy} onClick={() => void run(handleJsonExport)}>
+            导出 JSON
+          </Button>
+          <Button variant="light" px="xs" leftSection={<FileDown size={16} aria-hidden />} type="button" disabled={busy} onClick={() => void run(handleExcelExport)}>
+            导出 Excel
+          </Button>
+        </SimpleGrid>
+      </Paper>
 
-        <Box>
-          <Text fw={700}>数据与存储</Text>
-          <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
-          <LocalStorageCard info={localStorageInfo} />
-          {backupStatusUnavailable && <Text mt="sm" size="xs" c="dimmed">暂时无法读取备份状态</Text>}
-          {backupStatus && <Box mt="sm">
-            <Text size="sm">{backupStatus.lastExportAt ? `${usesAndroidBackupPicker ? '上次保存备份' : '上次发起导出'}：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
-            <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
-          </Box>}
-        </Box>
+      <Paper p="md">
+        <Stack gap="sm">
+          <FileInput
+            label={<span className="section-heading"><FileUp size={18} aria-hidden />导入文件</span>}
+            placeholder="选择本机文件"
+            description="支持 JSON / Excel 备份和 CSV 账单。CSV 首行填写列名。"
+            accept=".json,.xls,.xlsx,.csv,application/json,text/csv"
+            value={selectedImportFile}
+            disabled={busy}
+            onChange={(file) => {
+              setSelectedImportFile(file)
+              setImportLinks(null)
+              setMessage(file ? `已选择文件：${file.name}` : '')
+            }}
+            clearable
+          />
+          <Button type="button" size="compact-sm" variant="subtle" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => void run(downloadCsvTemplate)}>
+            下载 CSV 模板
+          </Button>
+          <Button type="button" onClick={() => void run(handleImport)} disabled={!selectedImportFile || busy}>
+            预览导入
+          </Button>
 
-        <Divider />
-
-        <Button type="button" disabled={busy} onClick={() => void run(handleJsonExport)}>
-          导出 JSON
-        </Button>
-        <Button color="blue" type="button" disabled={busy} onClick={() => void run(handleExcelExport)}>
-          导出 Excel
-        </Button>
-        <FileInput
-          label="导入文件"
-          description="支持 JSON / Excel 备份和 CSV 账单。CSV 首行填写列名。"
-          accept=".json,.xls,.xlsx,.csv,application/json,text/csv"
-          value={selectedImportFile}
-          disabled={busy}
-          onChange={(file) => {
-            setSelectedImportFile(file)
-            setImportLinks(null)
-            setMessage(file ? `已选择文件：${file.name}` : '')
-          }}
-          clearable
-        />
-        <Button type="button" size="compact-sm" variant="subtle" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => void run(downloadCsvTemplate)}>
-          下载 CSV 模板
-        </Button>
-        <Button type="button" onClick={() => void run(handleImport)} disabled={!selectedImportFile || busy}>
-          预览导入
-        </Button>
-
-        {message && <Alert color="blue">{message}</Alert>}
-        {importLinks && <Group gap="xs">
-          {importLinks.transactions && <Button variant="light" size="compact-sm" onClick={onOpenTransactions}>查看账单</Button>}
-          {importLinks.savings && <Button variant="light" size="compact-sm" onClick={onOpenSavings}>查看储蓄</Button>}
-        </Group>}
+          {message && <Alert color="blue">{message}</Alert>}
+          {importLinks && <Group gap="xs">
+            {importLinks.transactions && <Button variant="light" size="compact-sm" onClick={onOpenTransactions}>查看账单</Button>}
+            {importLinks.savings && <Button variant="light" size="compact-sm" onClick={onOpenSavings}>查看储蓄</Button>}
+          </Group>}
         </Stack>
       </Paper>
-      <Paper component="section" aria-labelledby="danger-heading" mt="lg" p="lg" withBorder style={{ borderColor: 'var(--mantine-color-red-outline)' }}>
+      <Paper component="section" aria-labelledby="danger-heading" className="danger-sheet" p="md">
         <Title id="danger-heading" order={3} size="h5" c="red">危险操作</Title>
         <Text mt={4} mb="md" size="sm" c="dimmed">清空后无法撤销。建议先导出备份。备份不包含预算、模板和周期提醒。</Text>
         <Button color="red" variant="light" type="button" fullWidth leftSection={<Trash2 size={16} aria-hidden />} disabled={busy} onClick={() => void run(handleClearAll)}>
           清空全部数据
         </Button>
       </Paper>
-      <Text mt="md" ta="center" size="xs" c="dimmed">
+      <Text ta="center" size="xs" c="dimmed">
         版本 v{__APP_VERSION__} · 更新于 {versionUpdatedAt}
       </Text>
       <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title={preview?.kind === 'csv' ? 'CSV 导入预览' : '确认导入内容'} centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
@@ -282,7 +284,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
           <Button color={importMode === 'restore' ? 'orange' : 'ink'} loading={busy} onClick={() => void run(confirmImport)}>{importMode === 'restore' ? '确认替换并恢复' : '确认合并'}</Button>
         </Stack>}
       </Modal>
-    </Box>
+    </Stack>
   )
 }
 

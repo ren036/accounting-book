@@ -60,21 +60,23 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
   }
 
   const closeEditor = () => setEditor(null)
+  const disposableText = formatPrivateMoney(disposable.balance, amountsHidden)
+  const savingsText = formatPrivateMoney(totalSavings, amountsHidden)
 
   return (
     <Stack gap="md" pb="md">
-      <SimpleGrid cols={2} spacing="md">
-        <Paper component="button" type="button" p="lg" w="100%" ta="left" c="inherit" onClick={() => setEditor({ kind: 'balance' })}>
-          <Text size="sm" c="dimmed">当前可支配</Text>
-          <Text mt="xs" fz="xl" fw={700} c={disposable.balance < 0 ? 'red.6' : 'teal.7'}>{formatPrivateMoney(disposable.balance, amountsHidden)}</Text>
-          <Text mt="xs" size="xs" c="dimmed">包含历月结转 · 点击校准金额</Text>
-        </Paper>
-        <Paper p="lg">
-          <Text size="sm" c="dimmed">储蓄总额</Text>
-          <Text mt="xs" fz="xl" fw={700}>{formatPrivateMoney(totalSavings, amountsHidden)}</Text>
-          <Text mt="xs" size="xs" c="dimmed">通用储蓄与未结束专项</Text>
-        </Paper>
-      </SimpleGrid>
+      <Paper className="journal-summary savings-summary">
+        <button type="button" onClick={() => setEditor({ kind: 'balance' })}>
+          <Text size="sm">当前可支配</Text>
+          <Text className="printed-amount" style={{ '--digits': Math.max(8, disposableText.length) }} c={disposable.balance < 0 ? 'red.6' : 'teal.7'}>{disposableText}</Text>
+          <Text size="xs" c="dimmed">包含历月结转 · 点击校准金额</Text>
+        </button>
+        <Box className="savings-total">
+          <Text size="sm">储蓄总额</Text>
+          <Text className="printed-amount" style={{ '--digits': Math.max(8, savingsText.length) }}>{savingsText}</Text>
+          <Text size="xs" c="dimmed">通用储蓄与未结束专项</Text>
+        </Box>
+      </Paper>
 
       {generalBucket && (
         <BucketCard
@@ -87,10 +89,10 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
       )}
 
       {goals.length === 0 ? (
-        <Button variant="light" color="gray" leftSection={<Plus size={16} aria-hidden />} onClick={() => setEditor({ kind: 'goal', goal: null })}>创建专项资金</Button>
+        <Button className="add-goal" size="md" variant="outline" leftSection={<Plus size={16} aria-hidden />} onClick={() => setEditor({ kind: 'goal', goal: null })}>创建专项资金</Button>
       ) : (
         <Group justify="space-between" px={4}>
-          <Group gap="xs"><Text fw={700}>专项资金</Text><Text size="xs" c="dimmed">{goals.length} 项</Text></Group>
+          <Group gap="xs"><Text className="section-heading" fw={700}>专项资金</Text><Text size="xs" c="dimmed">{goals.length} 项</Text></Group>
           <ActionIcon color="ink" variant="subtle" aria-label="创建专项资金" onClick={() => setEditor({ kind: 'goal', goal: null })}><Plus size={16} strokeWidth={3} /></ActionIcon>
         </Group>
       )}
@@ -108,7 +110,7 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
 
       <SavingsTrend movements={monthlyTrend} amountsHidden={amountsHidden} />
 
-      <Text mt={4} px={4} fw={700}>储蓄记录</Text>
+      <Text className="section-heading" mt={4} px={4} fw={700}>储蓄记录</Text>
       {sortedMovements.length === 0 ? (
         <EmptyState>还没有存入或取出记录</EmptyState>
       ) : (
@@ -169,10 +171,10 @@ function BucketCard({ bucket, balance, onDeposit, onWithdraw, onEdit, amountsHid
     <Paper component="article" p="lg">
       <Stack gap="md">
         <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
-          <Group gap="xs" wrap="nowrap"><ThemeIcon color="ink" variant="light" radius="xl" size="lg">{bucket.kind === 'general' ? <Landmark size={20} /> : <Target size={20} />}</ThemeIcon><Box><Text fw={700}>{bucket.name}</Text>{bucket.targetDate && <Text size="xs" c="dimmed">目标日期 {bucket.targetDate}</Text>}</Box></Group>
+          <Group gap="xs" wrap="nowrap"><ThemeIcon color="ink" variant="light" radius="xl" size="lg">{bucket.kind === 'general' ? <Landmark size={20} /> : <Target size={20} />}</ThemeIcon><Box><Text className="section-heading" fw={700}>{bucket.name}</Text>{bucket.targetDate && <Text size="xs" c="dimmed">目标日期 {bucket.targetDate}</Text>}</Box></Group>
           {bucket.kind === 'goal' && <Group gap={4} wrap="nowrap"><Badge color={statusColor} variant="light" leftSection={<CheckCircle2 size={12} />}>{statusLabel}</Badge>{onEdit && <ActionIcon variant="light" color="gray" aria-label={`编辑${bucket.name}`} onClick={onEdit}><Pencil size={15} /></ActionIcon>}</Group>}
         </Group>
-        <Text fz="xl" fw={700}>{formatPrivateMoney(balance, amountsHidden)}{bucket.targetAmount && <Text component="span" size="sm" c="dimmed"> / {formatPrivateMoney(bucket.targetAmount, amountsHidden)}</Text>}</Text>
+        <Text className="printed-amount" fw={700}>{formatPrivateMoney(balance, amountsHidden)}{bucket.targetAmount && <Text component="span" size="sm" c="dimmed"> / {formatPrivateMoney(bucket.targetAmount, amountsHidden)}</Text>}</Text>
         {bucket.targetAmount && <Progress value={Math.min(progress, 100)} size="sm" />}
         {bucket.targetAmount && !targetReached && bucket.status === 'active' && <Text size="xs" c="dimmed">还需 {formatPrivateMoney(fromCents(toCents(bucket.targetAmount) - toCents(balance)), amountsHidden)} · 已完成 {progress.toFixed(0)}%</Text>}
         {bucket.status === 'used' && <Text size="xs" c="dimmed">该金额已使用，并已从储蓄总额移除</Text>}
@@ -190,7 +192,7 @@ function SavingsTrend({ movements, amountsHidden }: { movements: ReturnType<type
     <Paper component="section" p="lg">
       <Stack gap="md">
       <Box><Text size="xs" fw={700} tt="uppercase" c="var(--book-ink)">储蓄趋势</Text><Title order={3} size="h5" mt={4}>近 6 个月存取</Title></Box>
-      <SimpleGrid cols={6} spacing="xs" h={144} style={{ alignItems: 'end' }}>
+      <SimpleGrid className="savings-trend" cols={6} spacing="xs" h={144} style={{ alignItems: 'end' }}>
         {visible.map((item) => (
           <Stack key={item.month} h="100%" gap="xs" align="center">
             <Group flex={1} align="flex-end" gap={4} wrap="nowrap">

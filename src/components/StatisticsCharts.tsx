@@ -37,8 +37,8 @@ function MonthlyTrendChart({ months, expenseLabel = '支出' }: { months: MonthD
               <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--book-muted)', fontSize: 11 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--book-muted)', fontSize: 10 }} width={48} />
               <Tooltip formatter={(value) => `¥${formatMoney(Number(value))}`} contentStyle={chartTooltipStyle} />
-              <Line type="monotone" dataKey="income" name="收入" stroke="#16a574" strokeWidth={3} dot={false} activeDot={{ r: 5, strokeWidth: 0 }} />
-              <Line type="monotone" dataKey="expense" name={expenseLabel} stroke="#df626d" strokeWidth={3} dot={false} activeDot={{ r: 5, strokeWidth: 0 }} />
+              <Line type="monotone" dataKey="income" name="收入" stroke="var(--income)" strokeWidth={3} dot={false} activeDot={{ r: 5, strokeWidth: 0 }} />
+              <Line type="monotone" dataKey="expense" name={expenseLabel} stroke="var(--clay)" strokeWidth={3} dot={false} activeDot={{ r: 5, strokeWidth: 0 }} />
             </LineChart>
           </ResponsiveContainer>
         </Box>
