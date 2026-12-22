@@ -68,6 +68,29 @@ describe('search filter panel', () => {
     expect(container.textContent).toContain('找到 3 笔')
   })
 
+  it('uses a single date range for shortcuts, custom cross-year dates and clearing dates', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 0, 15))
+      await render()
+      await act(async () => { button('筛选').click() })
+      await act(async () => { button('上月').click() })
+      expect(field('开始日期').value).toBe('2025-12-01')
+      expect(field('结束日期').value).toBe('2025-12-31')
+      await act(async () => { button('今年').click() })
+      expect(field('结束日期').value).toBe('2026-12-31')
+      await act(async () => { button('本月').click() })
+      await change(field('开始日期'), '2025-12-31')
+      await act(async () => { button('应用筛选').click() })
+      expect(container.textContent).toContain('找到 3 笔')
+      expect(container.textContent).toContain('2025-12-31 至 2026-01-31')
+      await act(async () => { button('筛选 (1)').click() })
+      await act(async () => { button('全部').click() })
+      expect(field('开始日期').value).toBe('')
+      expect(field('结束日期').value).toBe('')
+    } finally { vi.useRealTimers() }
+  })
+
   it('rejects reversed amounts and leaves the applied results unchanged until confirmed', async () => {
     await render()
     await act(async () => { button('筛选').click() })

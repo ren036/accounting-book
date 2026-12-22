@@ -12,7 +12,7 @@ vi.mock('../lib/db', () => ({
 
 const emptySnapshot: LedgerSnapshot = {
   transactions: [], budgets: [], categoryBudgets: [], billTemplates: [], savingsBuckets: [], savingsMovements: [],
-  openingDisposableBalance: 0, savingsAmountsHidden: false, balanceCardBackground: null,
+  openingDisposableBalance: 0, savingsAmountsHidden: false,
 }
 const latestSnapshot: LedgerSnapshot = {
   ...emptySnapshot,

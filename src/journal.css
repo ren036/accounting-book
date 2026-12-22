@@ -197,9 +197,6 @@ body .printed-amount {
 .savings-total { border-top: 1px dashed var(--cover-rule); }
 .savings-summary .printed-amount { margin-block: 3px; }
 body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
-.savings-trend {
-  background: repeating-linear-gradient(to top, var(--rule) 0 1px, transparent 1px 30px) left top / 100% calc(100% - 28px) no-repeat;
-}
 .budget-sheet .mantine-Progress-root { background: var(--cover-rule); }
 .budget-sheet .printed-amount { font-size: 32px; }
 .journal-receipt { max-width: 520px; margin-inline: auto; }
@@ -213,7 +210,7 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   color: var(--highlight);
   background: var(--highlight-wash);
 }
-.settings-page .storage-sheet h3 svg, .storage-sheet .local-storage-card__icon {
+.settings-page .storage-sheet h3 svg {
   color: var(--secondary);
   background: var(--secondary-wash);
 }
@@ -226,11 +223,6 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
 .display-mode .mantine-SegmentedControl-root { width: min(48vw, 212px); }
 .display-mode .mantine-SegmentedControl-label { padding-inline: 4px; }
 .display-mode .mantine-SegmentedControl-label[data-active] { color: var(--highlight); }
-.storage-sheet .local-storage-card {
-  background: color-mix(in srgb, var(--secondary-wash) 45%, var(--paper));
-  border-color: color-mix(in srgb, var(--secondary) 20%, var(--paper));
-}
-.storage-sheet .mantine-Progress-root { background: color-mix(in srgb, var(--secondary) 18%, var(--paper)); }
 .export-actions .mantine-Button-root:first-child {
   color: var(--highlight);
   background: var(--highlight-wash);
@@ -377,7 +369,7 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   box-shadow: 0 2px 0 var(--paper), 0 3px 0 var(--rule), 0 7px 14px #7753290b;
   margin-bottom: 3px;
 }
-.ledger-surface[data-custom=false]::after {
+.ledger-surface::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -386,7 +378,6 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   opacity: .12;
   mix-blend-mode: multiply;
 }
-.ledger-surface[data-custom=true] { color: white; }
 .cover-main { container-type: inline-size; position: relative; padding: 12px 19px 10px; isolation: isolate; }
 .ledger-landscape {
   position: absolute;
@@ -407,16 +398,10 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   background: linear-gradient(var(--cover), color-mix(in srgb, var(--sky) 50%, var(--cover)) 65%);
   opacity: .85;
 }
-[data-custom=false] .cover-tools .cover-choose {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 84%, transparent);
-  border-radius: 50%;
-}
-.ledger-surface[data-custom=false] .cover-balance { text-shadow: 0 0 9px var(--cover); }
+.ledger-surface .cover-balance { text-shadow: 0 0 9px var(--cover); }
 .cover-tools { font-size: 14px; gap: 4px; }
 .cover-tools button { min-height: 32px; justify-content: center; }
 .cover-tools button:has(svg) { width: 34px; }
-.cover-choose { margin-left: auto; margin-right: -8px; }
 .journal button.cover-balance {
   gap: 5px;
   font: bold clamp(24px, min(10vw, 110cqi / var(--digits)), 46px)/1.22 Cambria, "Times New Roman", serif;
@@ -435,7 +420,6 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   border-top: 1px dashed var(--cover-rule);
   background: color-mix(in srgb, var(--paper) 68%, transparent);
 }
-[data-custom=true] .cover-metrics { background: #241d164d; border-color: #ffffff66; }
 .journal .cover-metrics button { container-type: inline-size; flex-direction: column; gap: 4px; padding: 0 4px; min-width: 0; }
 .cover-metrics button + button { border-left: 1px solid var(--cover-rule); }
 .cover-metrics span { opacity: .8; font-size: 12px; }
@@ -448,8 +432,8 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   .cover-metrics[data-long=true] { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
   .cover-metrics[data-long=true] button:nth-child(3) { border-left: none; }
 }
-[data-custom=false] [data-tone=income] { color: var(--income); }
-[data-custom=false] [data-tone=expense] { color: var(--clay); }
+.ledger-surface [data-tone=income] { color: var(--income); }
+.ledger-surface [data-tone=expense] { color: var(--clay); }
 
 
 .journal button.journal-budget {
@@ -472,6 +456,9 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
 .budget-track span { display: block; height: 100%; background: currentColor; border-radius: inherit; }
 [data-exceeded=true] :is(.budget-link,.budget-meter) { color: var(--clay); }
 .journal button.journal-reminders { padding: 9px 14px; border-radius: 10px; background: var(--clay-wash); color: var(--clay); gap: 8px; font-size: 14px; }
+.backup-notice { display: flex; align-items: center; background: var(--secondary-wash); color: var(--secondary); border-radius: 10px; }
+.backup-notice button { padding: 10px 12px; gap: 6px; font-size: 13px; }
+.backup-notice button:first-child { flex: 1; }
 .journal-reminders svg:last-child { margin-left: auto; }
 .journal-list-heading { gap: 9px; border-bottom: 1px solid var(--rule); padding-bottom: 5px; }
 .journal-list-heading h2 { font: bold 20px var(--print); }

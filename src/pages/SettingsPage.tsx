@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Box, Button, SimpleGrid, FileInput, Group, Modal, Paper, Progress, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
-import { Archive, Database, FileDown, FileUp, HardDrive, Moon, Palette, Settings, Sun, Trash2 } from 'lucide-react'
+import { Alert, Box, Button, SimpleGrid, FileInput, Group, Modal, Paper, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
+import { Archive, Database, FileDown, FileUp, Moon, Palette, Settings, Sun, Trash2 } from 'lucide-react'
 import { PalettePicker } from './settings/PalettePicker'
 import { syncThemeColor } from '../theme'
 import { PageHeading } from '../ui/layout'
 import type { Transaction } from '../domain/transaction'
-import { serializeBackup, type BackupData } from '../lib/backup'
+import { isFullBackup, serializeBackup, type BackupData } from '../lib/backup'
 import { createBackupFileName } from '../lib/backupFileName'
 import { csvTemplate, readCsvTransactions } from '../lib/csvImport'
 import { parseImportFile } from '../lib/importBackup'
@@ -14,8 +14,6 @@ import {
   getBackupStatus, importBackupData, importNewTransactions, loadBackupSnapshot, recordBackupExport, type ImportMode,
 } from '../lib/db'
 import { saveBackupFile, usesAndroidBackupPicker } from '../lib/saveBackupFile'
-import { getStorageMode } from '../lib/storageMode'
-import { formatStorageSize, getLocalStorageInfo, type LocalStorageInfo } from '../lib/localStorageInfo'
 import { confirmAction } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import { usePageState } from '../context/PageStateContext'
@@ -50,17 +48,8 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   const [importMode, setImportMode] = useState<ImportMode>('merge')
   const [backupStatus, setBackupStatus] = useState<Awaited<ReturnType<typeof getBackupStatus>> | null>(null)
   const [backupStatusUnavailable, setBackupStatusUnavailable] = useState(false)
-  const [localStorageInfo, setLocalStorageInfo] = useState<LocalStorageInfo | null | undefined>(undefined)
-  const storageMode = getStorageMode()
+  const fullBackup = preview?.kind === 'backup' && isFullBackup(preview.data) ? preview.data : null
   const pendingCsvRows = getPendingCsvRows(preview, transactions)
-
-  const refreshLocalStorageInfo = useCallback(async () => {
-    try {
-      setLocalStorageInfo(await getLocalStorageInfo())
-    } catch {
-      setLocalStorageInfo(null)
-    }
-  }, [])
 
   const refreshBackupStatus = useCallback(async () => {
     try {
@@ -73,9 +62,8 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   }, [])
 
   useEffect(() => {
-    void refreshLocalStorageInfo()
     void refreshBackupStatus()
-  }, [refreshLocalStorageInfo, refreshBackupStatus])
+  }, [refreshBackupStatus])
 
   function handleColorSchemeChange(value: string) {
     const nextColorScheme = value === 'dark' ? 'dark' : 'light'
@@ -91,7 +79,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
       return
     }
 
-    await recordBackupExport(revision)
+    await recordBackupExport(revision, extension)
     await refreshBackupStatus()
     setMessage(usesAndroidBackupPicker ? `${fileType} 备份已保存。` : `${fileType} 备份已开始下载。`)
   }
@@ -166,13 +154,16 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
     } else {
       const { data } = preview
       await mutateLedger(() => importBackupData(data, importMode), () => {
-        completeImport(importMode === 'restore' ? '已恢复账单、储蓄与初始余额，本机预算已保留。' : '已合并账单与储蓄，本机初始余额和预算已保留。', {
+        const summary = importMode === 'restore'
+          ? fullBackup ? '已恢复完整账本，外观设置已保留。' : '已恢复账单、储蓄与初始余额，本机预算和模板已保留。'
+          : fullBackup ? '已合并账单与储蓄，并补入缺少的预算和模板。本机初始余额已保留。' : '已合并账单与储蓄，本机初始余额、预算和模板已保留。'
+        completeImport(summary, {
           transactions: data.transactions.length > 0,
           savings: data.savingsBuckets.length > 0 || data.savingsMovements.length > 0,
         })
       })
     }
-    await Promise.all([refreshLocalStorageInfo(), refreshBackupStatus()])
+    await refreshBackupStatus()
   }
 
   async function handleClearAll() {
@@ -189,7 +180,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
       setImportLinks(null)
       setMessage('已清空全部数据。')
     })
-    await Promise.all([refreshLocalStorageInfo(), refreshBackupStatus()])
+    await refreshBackupStatus()
   }
 
   return (
@@ -214,12 +205,15 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
 
       <Paper className="storage-sheet" p="md">
         <Title order={3} size="h5"><Database size={18} aria-hidden />数据与存储</Title>
-        <Text mt={4} mb="sm" size="sm" c="dimmed">{storageMode.description}</Text>
-        <LocalStorageCard info={localStorageInfo} />
+        <Text mt={4} size="sm" c="dimmed">账本仅保存在本机。换机请导出 JSON，包含预算、模板和周期提醒。Excel 仅包含账单、储蓄和初始余额。</Text>
         {backupStatusUnavailable && <Text mt="sm" size="xs" c="dimmed">暂时无法读取备份状态</Text>}
         {backupStatus && <Box mt="sm">
-          <Text size="sm">{backupStatus.lastExportAt ? `${usesAndroidBackupPicker ? '上次保存备份' : '上次发起导出'}：${backupStatus.lastExportAt}` : '尚未导出备份'}</Text>
-          <Text size="xs" c="dimmed">{backupStatus.lastExportAt ? `导出后有 ${backupStatus.changes} 次账单、储蓄或余额变更` : '建议先导出一份备份'}。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
+          <Text size="sm">{backupStatus.lastJsonAt
+            ? `${usesAndroidBackupPicker ? '上次保存完整备份' : '上次发起完整备份'}：${backupStatus.lastJsonAt}`
+            : '尚未导出完整 JSON 备份'}</Text>
+          {backupStatus.lastExportAt && backupStatus.lastExportAt !== backupStatus.lastJsonAt &&
+            <Text size="xs" c="dimmed">最近一次导出：{backupStatus.lastExportAt}</Text>}
+          <Text size="xs" c="dimmed">{backupStatus.lastJsonAt && `此后有 ${backupStatus.changes} 次变更。`}距上次完整备份满 7 天且有变更时，首页会提醒。{!usesAndroidBackupPicker && '下载后请确认文件已保存。'}</Text>
         </Box>}
         <SimpleGrid className="export-actions" cols={2} spacing="xs" mt="md">
           <Button variant="light" px="xs" leftSection={<Archive size={16} aria-hidden />} type="button" disabled={busy} onClick={() => void run(handleJsonExport)}>
@@ -263,7 +257,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
       </Paper>
       <Paper component="section" aria-labelledby="danger-heading" className="danger-sheet" p="md">
         <Title id="danger-heading" order={3} size="h5" c="red">危险操作</Title>
-        <Text mt={4} mb="md" size="sm" c="dimmed">清空后无法撤销。建议先导出备份。备份不包含预算、模板和周期提醒。</Text>
+        <Text mt={4} mb="md" size="sm" c="dimmed">清空后无法撤销。请先导出完整 JSON 备份并确认文件已保存。</Text>
         <Button color="red" variant="light" type="button" fullWidth leftSection={<Trash2 size={16} aria-hidden />} disabled={busy} onClick={() => void run(handleClearAll)}>
           清空全部数据
         </Button>
@@ -275,11 +269,21 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
         {preview?.kind === 'csv' && <CsvImportPreview rows={pendingCsvRows} skipped={preview.transactions.length - pendingCsvRows.length} busy={busy} onConfirm={() => void run(confirmImport)} />}
         {preview?.kind === 'backup' && <Stack>
           <Text size="sm">账单 {preview.data.transactions.length} 笔 · 储蓄目标 {preview.data.savingsBuckets.length} 项 · 储蓄流水 {preview.data.savingsMovements.length} 条</Text>
-          <SegmentedControl disabled={busy} fullWidth value={importMode} onChange={(value) => setImportMode(value as ImportMode)} data={[{ value: 'merge', label: '合并到本机' }, { value: 'restore', label: '恢复账单与储蓄' }]} />
+          {fullBackup && <Text size="sm">总预算 {fullBackup.budgets.length} 项 · 分类预算 {fullBackup.categoryBudgets.length} 项 · 模板 {fullBackup.billTemplates.length} 个（含周期提醒）</Text>}
+          <SegmentedControl disabled={busy} fullWidth value={importMode} onChange={(value) => setImportMode(value as ImportMode)}
+            data={[{ value: 'merge', label: '合并到本机' }, { value: 'restore', label: fullBackup ? '恢复完整账本' : '恢复账单与储蓄' }]} />
           <Alert color={importMode === 'restore' ? 'orange' : 'blue'}>
             {importMode === 'restore'
-              ? '将替换本机全部账单、储蓄目标、储蓄流水和初始余额。本机预算与外观设置会保留。建议先导出当前数据。'
-              : '保留本机现有记录；相同 ID 使用文件中的记录覆盖。本机初始余额与预算保持不变。换手机恢复余额请选择“恢复账单与储蓄”。'}
+              ? <>
+                {fullBackup
+                  ? '将替换本机全部账单、储蓄、初始余额、预算、模板和周期提醒，文件中记录为零的项目也会被清空。'
+                  : '将替换本机全部账单、储蓄和初始余额。保留现有预算、模板和周期提醒。'}
+                外观设置保留。请先导出当前账本。
+              </>
+              : <>
+                同 ID 的账单和储蓄记录会被文件内容覆盖。本机初始余额保持不变。
+                {fullBackup ? '只补入缺少的预算和模板，冲突时保留本机预算、模板和提醒进度。' : '本机预算、模板和周期提醒保持不变。'}
+              </>}
           </Alert>
           <Button color={importMode === 'restore' ? 'orange' : 'ink'} loading={busy} onClick={() => void run(confirmImport)}>{importMode === 'restore' ? '确认替换并恢复' : '确认合并'}</Button>
         </Stack>}
@@ -292,32 +296,4 @@ function getPendingCsvRows(preview: ImportPreview | null, transactions: Transact
   if (preview?.kind !== 'csv') return []
   const existingIds = new Set(transactions.map(({ id }) => id))
   return preview.transactions.filter(({ id }) => !existingIds.has(id))
-}
-
-function LocalStorageCard({ info }: { info: LocalStorageInfo | null | undefined }) {
-  const description = info === undefined
-    ? '正在读取存储空间...'
-    : info === null
-      ? '数据保存在本机，当前环境未提供空间用量信息'
-      : `已用 ${formatStorageSize(info.usage)} / 可用额度 ${formatStorageSize(info.quota)}`
-
-  return (
-    <Box className="local-storage-card" role="status" aria-label={`本机存储，${description}`}>
-      <Group gap="sm" wrap="nowrap">
-        <Box className="local-storage-card__icon" aria-hidden="true">
-          <HardDrive size={17} strokeWidth={1.8} />
-        </Box>
-        <Box miw={0} flex={1}>
-          <Text size="sm" fw={700} lh={1.25}>本机存储</Text>
-          <Text mt={2} size="xs" c="dimmed" truncate>{description}</Text>
-        </Box>
-      </Group>
-      <Progress
-        mt="sm"
-        value={info?.percentage ?? 0}
-        size={6}
-        aria-label="本机存储使用比例"
-      />
-    </Box>
-  )
 }

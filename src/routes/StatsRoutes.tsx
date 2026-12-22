@@ -4,7 +4,7 @@ import { useAppData } from '../context/AppDataContext'
 import { usePageState } from '../context/PageStateContext'
 import { getAvailableStatYears } from '../domain/summary'
 import type { TransactionScope, TransactionType } from '../domain/transaction'
-import { defaultSearchFilters, monthSearchFilters } from '../domain/transactionSearch'
+import { defaultSearchFilters, monthSearchFilters, yearSearchFilters } from '../domain/transactionSearch'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { currentMonth, currentYear, getMonthEndDate, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { budgetPath, monthPath, transactionPath } from './ledgerPaths'
@@ -40,7 +40,7 @@ export function StatsRoute() {
     onOpenMonth={(month, type) => open(monthPath(month, type ? { type, scope: 'all' } : undefined))}
     onOpenBudget={(month) => open(budgetPath(month))}
     onOpenSearch={(category) => open('/stats/search', {
-      searchFilters: { year, expenseScope: scope.expenseScope, category: category ?? '', type: category ? 'expense' : 'all' },
+      searchFilters: { ...yearSearchFilters(year), expenseScope: scope.expenseScope, category: category ?? '', type: category ? 'expense' : 'all' },
     })}
   />
 }

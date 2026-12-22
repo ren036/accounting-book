@@ -12,14 +12,13 @@ type AppDataContextValue = LedgerSnapshot & {
   mutateLedger: LedgerMutation
   toggleSavingsAmountsHidden: () => Promise<void>
   calibrateBalance: (value: number) => Promise<void>
-  handleBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null)
 
 const emptyLedger: LedgerSnapshot = {
   transactions: [], budgets: [], categoryBudgets: [], billTemplates: [], savingsBuckets: [], savingsMovements: [],
-  openingDisposableBalance: 0, savingsAmountsHidden: false, balanceCardBackground: null,
+  openingDisposableBalance: 0, savingsAmountsHidden: false,
 }
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
@@ -83,19 +82,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     await mutateLedger(() => calibrateDisposableBalance(value))
   }
 
-  async function handleBalanceCardBackgroundChange(value: string | null) {
-    await mutateLedger(() => setPreference('balance-card-background', value), () => {
-      setLedger((previous) => ({ ...previous, balanceCardBackground: value }))
-    })
-  }
-
   useEffect(() => {
     void retryStartup()
   }, [retryStartup])
 
   return <AppDataContext.Provider value={{
     ...ledger, initialLoading, startupError, refreshError, retryStartup, refreshLedger, mutateLedger,
-    toggleSavingsAmountsHidden, calibrateBalance, handleBalanceCardBackgroundChange,
+    toggleSavingsAmountsHidden, calibrateBalance,
   }}>{children}</AppDataContext.Provider>
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Transaction } from './transaction'
-import { defaultSearchFilters, filterSearchTransactions, summarizeSearchResults, validateSearchFilters } from './transactionSearch'
+import { defaultSearchFilters, filterSearchTransactions, summarizeSearchResults, validateSearchFilters, yearSearchFilters } from './transactionSearch'
 
 const transactions: Transaction[] = [
   { id: 'old', type: 'expense', amount: 20, category: '餐饮', note: '早餐', occurredAt: '2025-12-31 23:59:59', includeInBudget: true },
@@ -12,7 +12,7 @@ const transactions: Transaction[] = [
 describe('combined transaction search', () => {
   it('includes all years by default and can restrict to a selected year', () => {
     expect(filterSearchTransactions(transactions, '', defaultSearchFilters)).toEqual(transactions)
-    expect(filterSearchTransactions(transactions, '', { ...defaultSearchFilters, year: '2025' }).map(({ id }) => id)).toEqual(['old'])
+    expect(filterSearchTransactions(transactions, '', { ...defaultSearchFilters, ...yearSearchFilters('2025') }).map(({ id }) => id)).toEqual(['old'])
   })
 
   it('combines keyword, date, category, type and inclusive amount limits', () => {

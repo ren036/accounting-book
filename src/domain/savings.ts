@@ -1,6 +1,6 @@
 import type { Transaction } from './transaction'
 import { sumTransactionAmounts } from './summary'
-import { formatLocalDateTime, shiftMonth } from '../lib/dates'
+import { formatLocalDateTime } from '../lib/dates'
 import { fromCents, toCents } from '../lib/money'
 
 type SavingsBucketKind = 'general' | 'goal'
@@ -25,13 +25,6 @@ export type SavingsMovement = {
   amount: number
   occurredAt: string
   note: string
-}
-
-type MonthlySavingsSummary = {
-  month: string
-  deposits: number
-  withdrawals: number
-  net: number
 }
 
 type DisposableSummary = {
@@ -119,38 +112,6 @@ export function getGoalProgress(bucket: SavingsBucket, balance: number): number 
   return Math.max(0, balance / bucket.targetAmount * 100)
 }
 
-export function summarizeSavingsMonths(movements: SavingsMovement[], year: string, throughMonth: string): MonthlySavingsSummary[] {
-  const upperMonth = throughMonth.startsWith(year) ? Number(throughMonth.slice(5, 7)) : 12
-  const monthlyTotals = movements.reduce<Record<string, { deposits: number; withdrawals: number }>>((result, movement) => {
-    const month = movement.occurredAt.slice(0, 7)
-    const monthNumber = Number(month.slice(5, 7))
-    if (!month.startsWith(year) || monthNumber < 1 || monthNumber > upperMonth) return result
-
-    const totals = result[month] ??= { deposits: 0, withdrawals: 0 }
-    totals[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += toCents(movement.amount)
-    return result
-  }, {})
-
-  return Array.from({ length: upperMonth }, (_item, index) => index + 1).map((monthNumber) => {
-    const month = `${year}-${String(monthNumber).padStart(2, '0')}`
-    const totals = monthlyTotals[month] ?? { deposits: 0, withdrawals: 0 }
-    return displaySavingsMonth(month, totals)
-  })
-}
-
-export function summarizeRecentSavingsMonths(movements: SavingsMovement[], throughMonth: string): MonthlySavingsSummary[] {
-  const months = Array.from({ length: 6 }, (_, index) => shiftMonth(throughMonth, index - 5))
-  const totals = new Map(months.map((month) => [month, { deposits: 0, withdrawals: 0 }]))
-  for (const movement of movements) {
-    const total = totals.get(movement.occurredAt.slice(0, 7))
-    if (total) total[movement.type === 'deposit' ? 'deposits' : 'withdrawals'] += toCents(movement.amount)
-  }
-  return months.map((month) => {
-    const total = totals.get(month)!
-    return displaySavingsMonth(month, total)
-  })
-}
-
 export function getSuggestedMonthlyDeposit(bucket: Pick<SavingsBucket, 'kind' | 'status' | 'targetAmount' | 'targetDate'>, balance: number, today = new Date()): number | null {
   if (bucket.kind !== 'goal' || bucket.status !== 'active' || !bucket.targetAmount || !bucket.targetDate) return null
   const remainingCents = Math.max(toCents(bucket.targetAmount) - toCents(balance), 0)
@@ -164,8 +125,4 @@ export function getSuggestedMonthlyDeposit(bucket: Pick<SavingsBucket, 'kind' | 
 
 function movementCents(movement: SavingsMovement): number {
   return toCents(movement.amount) * (movement.type === 'deposit' ? 1 : -1)
-}
-
-function displaySavingsMonth(month: string, cents: { deposits: number; withdrawals: number }): MonthlySavingsSummary {
-  return { month, deposits: fromCents(cents.deposits), withdrawals: fromCents(cents.withdrawals), net: fromCents(cents.deposits - cents.withdrawals) }
 }

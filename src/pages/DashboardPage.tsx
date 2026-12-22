@@ -1,5 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react'
-import { Menu } from '@mantine/core'
+import type { CSSProperties } from 'react'
 import { LedgerLandscape } from '../components/LedgerLandscape'
 import { TransactionGroups } from '../components/TransactionGroups'
 import { groupMonthTransactionsByDay, summarizeMonth } from '../domain/summary'
@@ -8,21 +7,21 @@ import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudgetSpending } from '../domain/budget'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney, formatPrivateMoney } from '../lib/money'
-import { BookMarked, CalendarDays, ChevronRight, Eye, EyeOff, ImagePlus, Plus, Repeat2, RotateCcw, Search, ChartPie } from 'lucide-react'
-import { showMessage } from '../ui/feedback'
+import { Archive, X, BookMarked, CalendarDays, ChevronRight, Eye, EyeOff, Plus, Repeat2, Search, ChartPie } from 'lucide-react'
 import { PageLayout } from '../ui/layout'
-import { ImageCropModal } from '../components/ImageCropModal'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 
 type DashboardPageProps = {
   transactions: Transaction[]
   budgets: MonthlyBudget[]
   categoryBudgetCount: number
-  balanceCardBackground: string | null
   disposableBalance: number
   totalSavings: number
   savingsAmountsHidden: boolean
   dueBillCount: number
+  backupDue: boolean
+  onOpenBackup: () => void
+  onDismissBackup: () => void
   onToggleAmountsHidden: () => Promise<void>
   onOpen: (id: string) => void
   onCreate: () => void
@@ -31,17 +30,13 @@ type DashboardPageProps = {
   onOpenMonth: (month: string, type: TransactionType, scope: TransactionScope) => void
   onOpenSearch: () => void
   onOpenTemplates: () => void
-  onBalanceCardBackgroundChange: (value: string | null) => Promise<void>
 }
 
-export function DashboardPage({ transactions, budgets, categoryBudgetCount, balanceCardBackground, disposableBalance, totalSavings, savingsAmountsHidden, dueBillCount, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onOpenTemplates, onBalanceCardBackgroundChange }: DashboardPageProps) {
+export function DashboardPage({ transactions, budgets, categoryBudgetCount, disposableBalance, totalSavings, savingsAmountsHidden, dueBillCount, backupDue, onOpenBackup, onDismissBackup, onToggleAmountsHidden, onOpen, onCreate, onOpenBudget, onOpenSavings, onOpenMonth, onOpenSearch, onOpenTemplates }: DashboardPageProps) {
   const { busy, run } = useAsyncAction()
-  const backgroundInputRef = useRef<HTMLInputElement | null>(null)
-  const balanceCardRef = useRef<HTMLDivElement | null>(null)
-  const [pendingBackground, setPendingBackground] = useState<{ source: string; aspectRatio: number } | null>(null)
   const month = currentMonth()
   const previousMonth = shiftMonth(month, -1)
-  const previousMonthBalance = summarizeMonth(transactions, previousMonth).balance
+  const previousMonthBalance = summarizeMonth(transactions, previousMonth).actualBalance
   const balanceText = formatPrivateMoney(disposableBalance, savingsAmountsHidden)
   const previousMonthBalanceText = formatPrivateMoney(previousMonthBalance, savingsAmountsHidden)
   const summary = summarizeMonth(transactions, month)
@@ -52,37 +47,6 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
   const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const budgetExceeded = Boolean(budgetProgress && budgetProgress.percentage > 100)
   const transactionCount = groups.reduce((count, group) => count + group.transactions.length, 0)
-
-  async function handleBackgroundFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    if (!file.type.startsWith('image/')) {
-      showMessage('请选择图片文件')
-      return
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      showMessage('图片不能超过 8MB')
-      return
-    }
-
-    try {
-      const source = await readFileAsDataUrl(file)
-      const card = balanceCardRef.current?.getBoundingClientRect()
-      setPendingBackground({ source, aspectRatio: card && card.height > 0 ? card.width / card.height : 2 })
-    } catch {
-      showMessage('读取图片失败，请重试')
-    }
-  }
-
-  function handleBackgroundButton() {
-    backgroundInputRef.current?.click()
-  }
-
-  async function handleResetBackground() {
-    await onBalanceCardBackgroundChange(null)
-    showMessage('已恢复默认背景')
-  }
 
   const metrics = [
     { label: '收入', amount: formatMoney(summary.income), tone: 'income', open: () => onOpenMonth(month, 'income', 'all') },
@@ -98,24 +62,14 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
           <h1><BookMarked size={24} strokeWidth={1.8} />我的账本</h1>
           <time dateTime={month}><CalendarDays size={16} />{month.slice(0, 4)}年{monthNumber}月</time>
         </header>
-        <div ref={balanceCardRef} className="ledger-surface" data-custom={Boolean(balanceCardBackground)}
-          style={balanceCardBackground ? { backgroundImage: `linear-gradient(#201a14a6, #201a148c), url(${JSON.stringify(balanceCardBackground)})` } : undefined}>
+        <div className="ledger-surface">
           <div className="cover-main">
-            {!balanceCardBackground && <LedgerLandscape />}
+            <LedgerLandscape />
             <div className="cover-tools">
               <button type="button" aria-label="查看可支配余额与储蓄" onClick={onOpenSavings}>可支配余额</button>
               <button type="button" disabled={busy} aria-label={savingsAmountsHidden ? '显示余额和储蓄金额' : '隐藏余额和储蓄金额'} onClick={() => void run(onToggleAmountsHidden)}>
                 {savingsAmountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
-              <Menu position="bottom-end" shadow="md">
-                <Menu.Target>
-                  <button type="button" className="cover-choose" aria-label="封面" title="封面"><ImagePlus size={17} /></button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item leftSection={<ImagePlus size={15} />} onClick={handleBackgroundButton}>更换背景</Menu.Item>
-                  <Menu.Item leftSection={<RotateCcw size={15} />} disabled={!balanceCardBackground || busy} onClick={() => void run(handleResetBackground)}>恢复默认</Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
             </div>
             <button type="button" className="cover-balance" onClick={onOpenSavings} style={{ '--digits': balanceText.length } as CSSProperties}>
               <span>¥</span>{balanceText}
@@ -132,17 +86,6 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
             ))}
           </div>
         </div>
-        <input ref={backgroundInputRef} hidden type="file" accept="image/*" onChange={handleBackgroundFile} />
-        {pendingBackground && <ImageCropModal
-          key={pendingBackground.source}
-          source={pendingBackground.source}
-          aspectRatio={pendingBackground.aspectRatio}
-          onClose={() => setPendingBackground(null)}
-          onSave={async (value) => {
-            await onBalanceCardBackgroundChange(value)
-            showMessage('背景已更新')
-          }}
-        />}
         <button type="button" className="journal-budget" onClick={onOpenBudget} data-exceeded={budgetExceeded}>
           <span className="budget-icon"><ChartPie size={19} /></span>
           <span className="budget-summary">
@@ -163,6 +106,10 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
           <Repeat2 size={16} aria-hidden />周期账单 · {dueBillCount} 项待确认<ChevronRight size={16} />
         </button>}
       </>}>
+        {backupDue && <div className="backup-notice">
+          <button type="button" onClick={onOpenBackup}><Archive size={16} />建议备份账本 · 去导出 JSON<ChevronRight size={15} /></button>
+          <button type="button" onClick={onDismissBackup} aria-label="关闭备份提醒"><X size={16} /></button>
+        </div>}
         <div className="journal-list-heading">
           <h2>{monthNumber}月流水</h2><span>{transactionCount} 笔</span>
           <button type="button" onClick={onOpenSearch}><Search size={17} />搜索</button>
@@ -178,13 +125,4 @@ export function DashboardPage({ transactions, budgets, categoryBudgetCount, bala
       </PageLayout>
     </div>
   )
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('读取图片失败'))
-    reader.readAsDataURL(file)
-  })
 }

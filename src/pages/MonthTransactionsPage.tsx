@@ -7,7 +7,7 @@ import { filterMonthTransactionsByType, groupMonthTransactionsByDay, summarizeCa
 import { filterTransactionsByScope, type Transaction, type TransactionScope, type TransactionType } from '../domain/transaction'
 import { currentMonth, shiftMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
-import { ActionIcon, Box, Button, Group, Paper, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
+import { ActionIcon, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Text } from '@mantine/core'
 import { ArrowLeft, Plus, Search } from 'lucide-react'
 import { EmptyState, SummaryMetric, balanceColor } from '../ui/display'
 import { PageLayout } from '../ui/layout'
@@ -49,7 +49,6 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
   const scopedTransactions = filterTransactionsByScope(transactions, expenseScope)
   const summary = summarizeMonth(transactions, month, expenseScope)
   const budgetProgress = budget ? summarizeBudgetSpending(summary.dailyExpense, budget.amount) : null
-  const budgetBarPercentage = budgetProgress ? Math.min(Math.max(budgetProgress.percentage, 0), 100) : 0
   const filteredTransactions = filterMonthTransactionsByType(scopedTransactions, month, activeType)
   const categories = summarizeCategoriesByPrefix(filteredTransactions, month, activeType)
   const groups = groupMonthTransactionsByDay(filteredTransactions, month)
@@ -77,32 +76,22 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
           value={expenseScope}
           onChange={(value) => onExpenseScopeChange(value as TransactionScope)}
         />
-        <Paper className="journal-summary" p="sm"><SimpleGrid cols={daily ? 4 : 3} spacing="xs">
+        <Paper className="journal-summary" p="sm"><SimpleGrid cols={3} spacing="xs">
           <SummaryMetric label="收入" value={formatMoney(summary.income)} color="teal.7" />
           <SummaryMetric label={daily ? '日常消费' : '总支出'} value={formatMoney(summary.expense)} />
-          {daily && <SummaryMetric label="日常结余" value={formatMoney(summary.balance)} color={balanceColor(summary.balance)} />}
           <SummaryMetric label="实际结余" value={formatMoney(summary.actualBalance)} color={balanceColor(summary.actualBalance)} />
-        </SimpleGrid></Paper>
-        <Paper p="sm">
-          <Stack gap={6}>
-          <Group justify="space-between" align="flex-end">
-            <Group gap="xs">
-              <Text size="sm" c="dimmed">{!budget && categoryBudgetCount > 0 ? '分类预算' : '本月总预算'}</Text>
-              <Text fw={700}>{budget ? formatMoney(budget.amount) : categoryBudgetCount > 0 ? `${categoryBudgetCount} 项` : '未设置'}</Text>
-            </Group>
-            <Group gap="xs">
-              {budgetProgress && <Text fw={700} c={budgetProgress.remaining < 0 ? 'red.6' : 'teal.7'}>{budgetProgress.percentage.toFixed(0)}%</Text>}
-              <Button size="compact-xs" variant="light" onClick={onOpenBudget}>{budget || categoryBudgetCount > 0 ? '管理预算' : '设置预算'}</Button>
-            </Group>
-          </Group>
-          {budgetProgress && (
-            <>
-              <Progress value={budgetBarPercentage} color={budgetProgress.percentage > 100 ? 'red' : 'teal'} size={6} aria-label="预算使用进度" />
-              <Group justify="space-between"><Text size="xs" c="dimmed">日常消费 {formatMoney(budgetProgress.spent)}</Text><Text size="xs" c="dimmed">{budgetProgress.remaining < 0 ? '超出' : '剩余'} {formatMoney(Math.abs(budgetProgress.remaining))}</Text></Group>
-            </>
-          )}
-          </Stack>
+        </SimpleGrid>
+          {daily && summary.dailyExpense !== summary.totalExpense &&
+            <Text mt={6} ta="center" size="xs" c="dimmed">实际结余已扣除全部支出 {formatMoney(summary.totalExpense)}</Text>}
         </Paper>
+        <Group gap="xs" justify="space-between" wrap="nowrap">
+          <Text size="sm" c="dimmed">
+            {budgetProgress
+              ? `${budgetProgress.remaining < 0 ? '预算超出' : '预算剩余'} ${formatMoney(Math.abs(budgetProgress.remaining))}`
+              : categoryBudgetCount ? `分类预算 ${categoryBudgetCount} 项` : '未设置预算'}
+          </Text>
+          <Button size="compact-xs" variant="light" onClick={onOpenBudget}>{budget || categoryBudgetCount > 0 ? '管理预算' : '设置预算'}</Button>
+        </Group>
         <SegmentedControl
           fullWidth
           data={[

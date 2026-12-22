@@ -1,18 +1,14 @@
 import { isDailyExpense, type Transaction, type TransactionScope, type TransactionType } from './transaction'
 import { fromCents, toCents } from '../lib/money'
 
-export type MonthSummary = {
-  income: number
-  expense: number
-  balance: number
-}
-
 export type CategorySummary = {
   category: string
   amount: number
 }
 
-type SpendingSummary = MonthSummary & {
+type SpendingSummary = {
+  income: number
+  expense: number
   totalExpense: number
   dailyExpense: number
   actualBalance: number
@@ -152,7 +148,6 @@ function displayTotals(totals: TransactionTotals, scope: TransactionScope): Spen
   return {
     income: fromCents(totals.incomeCents),
     expense: fromCents(expense),
-    balance: fromCents(totals.incomeCents - expense),
     totalExpense: fromCents(totals.expenseCents),
     dailyExpense: fromCents(totals.dailyExpenseCents),
     actualBalance: fromCents(totals.incomeCents - totals.expenseCents),

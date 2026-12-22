@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react'
-import { ActionIcon, Badge, Box, Button, Group, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core'
+import { ActionIcon, Badge, Box, Button, Group, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core'
 import { CheckCircle2, Landmark, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import type { LedgerMutation } from '../context/AppDataContext'
 import { usePageState } from '../context/PageStateContext'
 import {
-  getBucketBalance, getGoalProgress, getTotalSavings, summarizeDisposable, summarizeRecentSavingsMonths,
+  getBucketBalance, getGoalProgress, getTotalSavings, summarizeDisposable,
   type SavingsBucket, type SavingsMovement, type SavingsMovementType,
 } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
 import { useAsyncAction } from '../hooks/useAsyncAction'
-import { currentMonth } from '../lib/dates'
 import { deleteSavingsMovement } from '../lib/db'
 import { formatMoney, formatPrivateMoney, fromCents, toCents } from '../lib/money'
 import { EmptyState } from '../ui/display'
@@ -47,7 +46,6 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
   const goals = buckets.filter(({ kind }) => kind === 'goal')
   const bucketsById = new Map(buckets.map((bucket) => [bucket.id, bucket]))
   const sortedMovements = [...movements].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-  const monthlyTrend = summarizeRecentSavingsMonths(movements, currentMonth())
 
   function openMovementEditor(bucket: SavingsBucket, type: SavingsMovementType, movement?: SavingsMovement) {
     setEditor({ kind: 'movement', bucket, type, movement })
@@ -108,7 +106,6 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
         />
       ))}
 
-      <SavingsTrend movements={monthlyTrend} amountsHidden={amountsHidden} />
 
       <Text className="section-heading" mt={4} px={4} fw={700}>储蓄记录</Text>
       {sortedMovements.length === 0 ? (
@@ -180,30 +177,6 @@ function BucketCard({ bucket, balance, onDeposit, onWithdraw, onEdit, amountsHid
         {bucket.status === 'used' && <Text size="xs" c="dimmed">该金额已使用，并已从储蓄总额移除</Text>}
         {bucket.status === 'cancelled' && <Text size="xs" c="dimmed">专项已取消，剩余金额已退回可支配</Text>}
         <SimpleGrid cols={2} spacing="xs"><Button disabled={depositDisabled} onClick={onDeposit}>{depositLabel}</Button><Button variant="light" color="gray" disabled={isClosed || balance <= 0} onClick={onWithdraw}>取出</Button></SimpleGrid>
-      </Stack>
-    </Paper>
-  )
-}
-
-function SavingsTrend({ movements, amountsHidden }: { movements: ReturnType<typeof summarizeRecentSavingsMonths>; amountsHidden: boolean }) {
-  const visible = movements.slice(-6)
-  const maximum = Math.max(...visible.map((item) => Math.max(item.deposits, item.withdrawals)), 1)
-  return (
-    <Paper component="section" p="lg">
-      <Stack gap="md">
-      <Box><Text size="xs" fw={700} tt="uppercase" c="var(--book-ink)">储蓄趋势</Text><Title order={3} size="h5" mt={4}>近 6 个月存取</Title></Box>
-      <SimpleGrid className="savings-trend" cols={6} spacing="xs" h={144} style={{ alignItems: 'end' }}>
-        {visible.map((item) => (
-          <Stack key={item.month} h="100%" gap="xs" align="center">
-            <Group flex={1} align="flex-end" gap={4} wrap="nowrap">
-              <Box w={8} bg="teal.6" title={`存入 ${formatPrivateMoney(item.deposits, amountsHidden)}`} style={{ borderRadius: '4px 4px 0 0', height: `${Math.max(item.deposits / maximum * 100, item.deposits ? 5 : 0)}%` }} />
-              <Box w={8} bg="red.5" title={`取出 ${formatPrivateMoney(item.withdrawals, amountsHidden)}`} style={{ borderRadius: '4px 4px 0 0', height: `${Math.max(item.withdrawals / maximum * 100, item.withdrawals ? 5 : 0)}%` }} />
-            </Group>
-            <Text size="xs" c="dimmed">{Number(item.month.slice(5))}月</Text>
-          </Stack>
-        ))}
-      </SimpleGrid>
-      <Group justify="center" gap="lg"><Text size="xs" c="teal.7">● 存入</Text><Text size="xs" c="red.6">● 取出</Text></Group>
       </Stack>
     </Paper>
   )

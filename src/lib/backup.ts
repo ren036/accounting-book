@@ -1,60 +1,43 @@
+import type { CategoryBudget, MonthlyBudget } from '../domain/budget'
+import type { BillTemplate } from '../domain/templates'
 import { type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
-import { formatLocalDateTime, isSupportedOccurredAt } from './dates'
-import { requireDate, requireMoney, requireUniqueIds, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
+import { formatLocalDateTime } from './dates'
+import { requireDate, requireMoney, requireUniqueIds, validateBillTemplate, validateBudget, validateCategoryBudget, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
 
-type BackupFile = {
-  version: 2
-  exportedAt: string
+type CoreBackup = {
   transactions: Transaction[]
   savingsBuckets: SavingsBucket[]
   savingsMovements: SavingsMovement[]
   openingDisposableBalance: number
 }
 
-export type BackupData = {
-  transactions: Transaction[]
-  savingsBuckets: SavingsBucket[]
-  savingsMovements: SavingsMovement[]
-  openingDisposableBalance: number
+export type FullBackup = CoreBackup & {
+  budgets: MonthlyBudget[]
+  categoryBudgets: CategoryBudget[]
+  billTemplates: BillTemplate[]
 }
 
-export function serializeBackup(data: BackupData): string {
-  return JSON.stringify(
-    {
-      version: 2,
-      exportedAt: formatLocalDateTime(),
-      transactions: data.transactions.map((transaction) => ({
-        id: transaction.id,
-        type: transaction.type,
-        amount: transaction.amount,
-        category: transaction.category,
-        note: transaction.note,
-        occurredAt: requireSupportedOccurredAt(transaction.occurredAt),
-        includeInBudget: transaction.includeInBudget
-      })),
-      savingsBuckets: data.savingsBuckets.map((bucket) => ({
-        ...bucket,
-        createdAt: requireSupportedOccurredAt(bucket.createdAt)
-      })),
-      savingsMovements: data.savingsMovements.map((movement) => ({
-        ...movement,
-        occurredAt: requireSupportedOccurredAt(movement.occurredAt)
-      })),
-      openingDisposableBalance: data.openingDisposableBalance
-    } satisfies BackupFile,
-    null,
-    2
-  )
+export type BackupData = CoreBackup | FullBackup
+
+export function isFullBackup(data: BackupData): data is FullBackup {
+  return 'budgets' in data
+}
+
+export function serializeBackup(data: FullBackup): string {
+  const validated = validateBackupData(data)
+  if (!isFullBackup(validated)) throw new Error('无法导出不完整的账本')
+  return JSON.stringify({ version: 3, exportedAt: formatLocalDateTime(), ...validated }, null, 2)
 }
 
 export function parseBackup(content: string): BackupData {
   const parsed: unknown = JSON.parse(content)
-  if (!parsed || typeof parsed !== 'object' || !('version' in parsed) || parsed.version !== 2 || !('exportedAt' in parsed)) {
-    throw new Error('备份文件格式不正确')
-  }
+  if (!parsed || typeof parsed !== 'object' || !('version' in parsed) || !('exportedAt' in parsed)
+    || (parsed.version !== 2 && parsed.version !== 3)) throw new Error('备份文件格式不正确')
   requireDate(parsed.exportedAt)
-  return validateBackupData(parsed)
+  const data = validateBackupData(parsed)
+  if ((parsed.version === 3) !== isFullBackup(data)) throw new Error('备份版本与预算、模板数据不匹配')
+  return data
 }
 
 export function validateBackupData(value: unknown): BackupData {
@@ -71,13 +54,16 @@ export function validateBackupData(value: unknown): BackupData {
   requireUniqueIds(result.savingsBuckets, '储蓄目标')
   requireUniqueIds(result.savingsMovements, '储蓄流水')
   validateSavingsLedger(result.savingsBuckets, result.savingsMovements)
-  return result
-}
-
-function requireSupportedOccurredAt(value: unknown): string {
-  const occurredAt = String(value ?? '').trim()
-  if (!isSupportedOccurredAt(occurredAt)) {
-    throw new Error('备份文件包含不支持的日期时间格式，只支持 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss')
+  // An absent collection in a legacy backup must never mean “clear this table”.
+  if (!('budgets' in data || 'categoryBudgets' in data || 'billTemplates' in data)) return result
+  if (!Array.isArray(data.budgets) || !Array.isArray(data.categoryBudgets) || !Array.isArray(data.billTemplates)) {
+    throw new Error('完整备份缺少预算或模板数据')
   }
-  return occurredAt
+  const budgets = data.budgets.map(validateBudget)
+  const categoryBudgets = data.categoryBudgets.map(validateCategoryBudget)
+  const billTemplates = data.billTemplates.map(validateBillTemplate)
+  requireUniqueIds(budgets.map(({ month }) => ({ id: month })), '总预算')
+  requireUniqueIds(categoryBudgets.map(({ month, category }) => ({ id: JSON.stringify([month, category]) })), '分类预算')
+  requireUniqueIds(billTemplates, '模板')
+  return { ...result, budgets, categoryBudgets, billTemplates }
 }

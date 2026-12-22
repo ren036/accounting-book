@@ -4,8 +4,8 @@ import { dueReminderDate, type BillTemplate, type BillTemplateDraft } from '../d
 import type { CategoryBudget, MonthlyBudget } from '../domain/budget'
 import { calibrateOpeningDisposableBalance, createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import { getBucketBalance } from '../domain/savings'
-import { validateBackupData, type BackupData } from './backup'
-import { requireMoney, requireUniqueIds, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
+import { isFullBackup, validateBackupData, type BackupData, type FullBackup } from './backup'
+import { requireMoney, requireUniqueIds, validateBillTemplate, validateBudget, validateCategoryBudget, validateBucket, validateMovement, validateSavingsLedger, validateTransaction } from './dataValidation'
 import { formatLocalDateTime, isSupportedOccurredAt, shiftMonth, todayInputValue } from './dates'
 
 type StoredTransaction = Omit<Transaction, 'includeInBudget'> & {
@@ -143,13 +143,15 @@ function stripLegacyTimezoneTime(value: string): string {
 
 export const db = new AccountingDatabase()
 
+const ledgerTables = [db.transactions, db.budgets, db.categoryBudgets, db.preferences, db.savingsBuckets, db.savingsMovements, db.billTemplates]
+
 async function incrementDataRevision(): Promise<void> {
   const revision = Number(await getPreference('data-revision') ?? 0) + 1
   await db.preferences.put({ key: 'data-revision', value: String(revision) })
 }
 
 async function mutateData(action: () => Promise<void>): Promise<void> {
-  await db.transaction('rw', [db.transactions, db.savingsBuckets, db.savingsMovements, db.preferences, db.billTemplates], async () => {
+  await db.transaction('rw', ledgerTables, async () => {
     await action()
     await incrementDataRevision()
   })
@@ -165,22 +167,14 @@ export async function saveTransaction(transaction: Transaction): Promise<void> {
 }
 
 export async function saveBillTemplate(template: BillTemplateDraft, mode: 'create' | 'edit'): Promise<void> {
-  const name = template.name.trim()
-  if (!name || name.length > 40) throw new Error('模板名称须为 1 至 40 个字符')
-  const fields = validateTransaction({ ...template, occurredAt: todayInputValue() })
-  const reminder = template.reminder
-  if (reminder && (
-    !['weekly', 'monthly', 'yearly'].includes(reminder.frequency) ||
-    reminder.startDate.length !== 10 || !isSupportedOccurredAt(reminder.startDate) || typeof reminder.paused !== 'boolean'
-  )) throw new Error('请选择有效的周期和提醒日期')
-
-  await db.transaction('rw', db.billTemplates, async () => {
+  const fields = validateBillTemplate({ ...template, lastHandledDate: null })
+  await mutateData(async () => {
     const previous = await db.billTemplates.get(fields.id)
     if (mode === 'edit' && !previous) throw new Error('该模板已删除')
     if (mode === 'create' && previous) throw new Error('该模板已存在')
-    const { id, type, amount, category, note, includeInBudget } = fields
+    const { reminder } = fields
     await db.billTemplates.put({
-      id, type, amount, category, note, includeInBudget, name,
+      ...fields,
       reminder: reminder && { ...reminder, paused: previous?.reminder?.paused ?? reminder.paused },
       lastHandledDate: previous?.lastHandledDate ?? null,
     })
@@ -188,7 +182,7 @@ export async function saveBillTemplate(template: BillTemplateDraft, mode: 'creat
 }
 
 export async function setBillReminderPaused(id: string, paused: boolean): Promise<void> {
-  await db.transaction('rw', db.billTemplates, async () => {
+  await mutateData(async () => {
     const template = await db.billTemplates.get(id)
     if (!template?.reminder) throw new Error('该模板没有周期提醒')
     await db.billTemplates.put({ ...template, reminder: { ...template.reminder, paused } })
@@ -196,7 +190,7 @@ export async function setBillReminderPaused(id: string, paused: boolean): Promis
 }
 
 export async function deleteBillTemplate(id: string): Promise<void> {
-  await db.billTemplates.delete(id)
+  await mutateData(async () => { await db.billTemplates.delete(id) })
 }
 
 async function requireDueBillTemplate(id: string, date: string, today: string): Promise<BillTemplate> {
@@ -217,15 +211,10 @@ export async function confirmBillReminder(id: string, date: string, transaction:
 }
 
 export async function skipBillReminder(id: string, date: string): Promise<void> {
-  await db.transaction('rw', db.billTemplates, async () => {
+  await mutateData(async () => {
     const template = await requireDueBillTemplate(id, date, todayInputValue())
     await db.billTemplates.put({ ...template, lastHandledDate: date })
   })
-}
-
-export async function saveTransactions(transactions: Transaction[]): Promise<void> {
-  const valid = transactions.map(validateTransaction)
-  await mutateData(async () => { await db.transactions.bulkPut(valid) })
 }
 
 export async function importNewTransactions(transactions: Transaction[]): Promise<{ added: number; skipped: number }> {
@@ -247,7 +236,7 @@ export async function deleteTransaction(id: string): Promise<void> {
 }
 
 export async function clearAllData(): Promise<void> {
-  await db.transaction('rw', [db.transactions, db.budgets, db.categoryBudgets, db.preferences, db.savingsBuckets, db.savingsMovements, db.billTemplates], async () => {
+  await db.transaction('rw', ledgerTables, async () => {
     await db.transactions.clear()
     await db.budgets.clear()
     await db.categoryBudgets.clear()
@@ -257,7 +246,7 @@ export async function clearAllData(): Promise<void> {
     await ensureGeneralSavingsBucket()
     // Keep revisions monotonic if a previously opened export finishes after the reset.
     const revision = Number(await getPreference('data-revision') ?? 0) + 1
-    await db.preferences.bulkDelete(['opening-disposable-balance', 'last-export-at', 'last-export-revision'])
+    await db.preferences.bulkDelete(['opening-disposable-balance', 'last-export-at', 'last-export-revision', 'last-json-at', 'last-json-revision'])
     await db.preferences.put({ key: 'data-revision', value: String(revision) })
   })
 }
@@ -348,13 +337,13 @@ export async function listBudgets(): Promise<MonthlyBudget[]> {
 }
 
 export async function saveBudget(budget: MonthlyBudget): Promise<void> {
-  if (!isSupportedOccurredAt(`${budget.month}-01`)) throw new Error('预算月份无效')
-  await db.budgets.put({ month: budget.month, amount: requireMoney(budget.amount, '预算金额') })
+  const valid = validateBudget(budget)
+  await mutateData(async () => { await db.budgets.put(valid) })
 }
 
 export async function inheritPreviousBudget(month: string): Promise<void> {
   if (!isSupportedOccurredAt(`${month}-01`)) throw new Error('预算月份无效')
-  await db.transaction('rw', db.budgets, async () => {
+  await mutateData(async () => {
     if (await db.budgets.get(month)) throw new Error('这个月已经设置预算，请直接修改金额')
     const previous = await db.budgets.get(shiftMonth(month, -1))
     if (!previous) throw new Error('上月尚未设置预算')
@@ -363,16 +352,12 @@ export async function inheritPreviousBudget(month: string): Promise<void> {
 }
 
 export async function deleteBudget(month: string): Promise<void> {
-  await db.budgets.delete(month)
+  await mutateData(async () => { await db.budgets.delete(month) })
 }
 
 export async function saveCategoryBudget(budget: CategoryBudget, mode: 'create' | 'edit'): Promise<void> {
-  const { month, category } = budget
-  if (!isSupportedOccurredAt(`${month}-01`)) throw new Error('预算月份无效')
-  if (!category.trim()) throw new Error('请选择预算分类')
-  const amount = requireMoney(budget.amount, '分类预算金额')
-
-  await db.transaction('rw', db.categoryBudgets, async () => {
+  const { month, category, amount } = validateCategoryBudget(budget)
+  await mutateData(async () => {
     const previous = await db.categoryBudgets.get([month, category])
     if (mode === 'create' && previous) throw new Error('本月已设置该分类的预算，请直接编辑')
     if (mode === 'edit' && !previous) throw new Error('该分类预算已删除')
@@ -381,7 +366,7 @@ export async function saveCategoryBudget(budget: CategoryBudget, mode: 'create' 
 }
 
 export async function deleteCategoryBudget(month: string, category: string): Promise<void> {
-  await db.categoryBudgets.delete([month, category])
+  await mutateData(async () => { await db.categoryBudgets.delete([month, category]) })
 }
 
 export async function getPreference(key: string): Promise<string | null> {
@@ -412,18 +397,17 @@ export type LedgerSnapshot = {
   savingsMovements: SavingsMovement[]
   openingDisposableBalance: number
   savingsAmountsHidden: boolean
-  balanceCardBackground: string | null
 }
 
 export async function loadLedgerSnapshot(): Promise<LedgerSnapshot> {
-  return db.transaction('r', [db.transactions, db.budgets, db.categoryBudgets, db.savingsBuckets, db.savingsMovements, db.preferences, db.billTemplates], async () => {
-    const [transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, opening, hidden, balanceCardBackground] = await Promise.all([
+  return db.transaction('r', ledgerTables, async () => {
+    const [transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, opening, hidden] = await Promise.all([
       listTransactions(), listBudgets(), db.categoryBudgets.toArray(), db.billTemplates.toArray(), listSavingsBuckets(), listSavingsMovements(),
-      getPreference('opening-disposable-balance'), getPreference('savings-amounts-hidden'), getPreference('balance-card-background'),
+      getPreference('opening-disposable-balance'), getPreference('savings-amounts-hidden'),
     ])
     const openingDisposableBalance = Number(opening ?? 0)
     if (!Number.isFinite(openingDisposableBalance)) throw new Error('本机初始余额无效')
-    return { transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden: hidden === 'true', balanceCardBackground }
+    return { transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden: hidden === 'true' }
   })
 }
 
@@ -436,6 +420,21 @@ export async function importBackupData(value: BackupData, mode: ImportMode): Pro
       await db.savingsMovements.clear()
       await db.preferences.put({ key: 'opening-disposable-balance', value: String(data.openingDisposableBalance) })
     }
+    if (isFullBackup(data)) {
+      if (mode === 'restore') {
+        await db.budgets.clear()
+        await db.categoryBudgets.clear()
+        await db.billTemplates.clear()
+        await db.budgets.bulkPut(data.budgets)
+        await db.categoryBudgets.bulkPut(data.categoryBudgets)
+        await db.billTemplates.bulkPut(data.billTemplates)
+      } else {
+        // Keep local limits and reminder progress on key conflicts.
+        await addMissing(db.budgets, data.budgets, (item) => item.month)
+        await addMissing(db.categoryBudgets, data.categoryBudgets, (item): [string, string] => [item.month, item.category])
+        await addMissing(db.billTemplates, data.billTemplates, (item) => item.id)
+      }
+    }
     await db.transactions.bulkPut(data.transactions)
     await db.savingsBuckets.bulkPut(data.savingsBuckets)
     await db.savingsMovements.bulkPut(data.savingsMovements)
@@ -444,9 +443,15 @@ export async function importBackupData(value: BackupData, mode: ImportMode): Pro
   })
 }
 
-export async function loadBackupSnapshot(): Promise<{ data: BackupData; revision: number }> {
-  return db.transaction('r', [db.transactions, db.savingsBuckets, db.savingsMovements, db.preferences], async () => ({
+async function addMissing<T, K>(table: Table<T, K>, records: T[], key: (record: T) => K) {
+  const existing = await table.bulkGet(records.map(key))
+  await table.bulkAdd(records.filter((_, index) => existing[index] === undefined))
+}
+
+export async function loadBackupSnapshot(): Promise<{ data: FullBackup; revision: number }> {
+  return db.transaction('r', ledgerTables, async () => ({
     data: {
+      budgets: await listBudgets(), categoryBudgets: await db.categoryBudgets.toArray(), billTemplates: await db.billTemplates.toArray(),
       transactions: await listTransactions(), savingsBuckets: await listSavingsBuckets(), savingsMovements: await listSavingsMovements(),
       openingDisposableBalance: Number(await getPreference('opening-disposable-balance') ?? 0),
     },
@@ -454,18 +459,23 @@ export async function loadBackupSnapshot(): Promise<{ data: BackupData; revision
   }))
 }
 
-export async function recordBackupExport(revision: number): Promise<void> {
+export async function recordBackupExport(revision: number, format: 'json' | 'xlsx' = 'json'): Promise<void> {
   await db.transaction('rw', db.preferences, async () => {
-    await db.preferences.bulkPut([
-      { key: 'last-export-at', value: formatLocalDateTime() },
-      { key: 'last-export-revision', value: String(revision) },
-    ])
+    const timestamp = formatLocalDateTime()
+    await db.preferences.put({ key: 'last-export-at', value: timestamp })
+    if (format === 'json' && revision >= Number(await getPreference('last-json-revision') ?? 0)) {
+      await db.preferences.bulkPut([
+        { key: 'last-json-at', value: timestamp },
+        { key: 'last-json-revision', value: String(revision) },
+      ])
+    }
   })
 }
 
 export async function getBackupStatus() {
   return db.transaction('r', db.preferences, async () => ({
     lastExportAt: await getPreference('last-export-at'),
-    changes: Math.max(0, Number(await getPreference('data-revision') ?? 0) - Number(await getPreference('last-export-revision') ?? 0)),
+    lastJsonAt: await getPreference('last-json-at'),
+    changes: Math.max(0, Number(await getPreference('data-revision') ?? 0) - Number(await getPreference('last-json-revision') ?? 0)),
   }))
 }

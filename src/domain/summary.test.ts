@@ -18,7 +18,7 @@ describe('statistical periods', () => {
     const month = summarizeMonth(transactions, '2026-12')
     expect(month).toMatchObject({ income: 1, totalExpense: 0.35, dailyExpense: 0.3, actualBalance: 0.65 })
     expect(summarizeYearMonths(transactions, '2026', '2026-12', 'daily')[0]).toMatchObject({
-      ...month, expense: 0.3, balance: 0.7,
+      ...month, expense: 0.3, actualBalance: 0.65,
     })
     const budget = { month: '2026-12', amount: 0.31 }
     expect(summarizeBudgetSpending(month.dailyExpense, budget.amount)).toEqual(summarizeBudget(transactions, budget))

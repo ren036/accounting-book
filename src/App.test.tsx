@@ -63,7 +63,7 @@ beforeEach(async () => {
   savingsBuckets.length = 0
   refreshError = null
   vi.clearAllMocks()
-  vi.mocked(getBackupStatus).mockResolvedValue({ lastExportAt: null, changes: 0 })
+  vi.mocked(getBackupStatus).mockResolvedValue({ lastExportAt: null, lastJsonAt: null, changes: 0 })
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 20, 12))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -345,7 +345,7 @@ describe('daily expense scope', () => {
 
   it('carries the scope between statistics and month details and keeps income available', async () => {
     await openButton('统计')
-    expect(container.textContent).toContain('总收入1000.00日常消费25.00')
+    expect(container.textContent).toContain('总收入1000.00日常消费25.00实际结余+475.00')
     expect(action('10月实际结余 -300.00')).toBeDefined()
     await openButton('11月')
     expect(container.textContent).toContain('收入1000.00日常消费25.00')
@@ -375,7 +375,8 @@ describe('monthly surplus', () => {
     expect(container.textContent).toContain('上月酒店')
 
     await selectOption('日常消费')
-    expect(container.textContent).toContain('日常消费0.00日常结余0.00实际结余-300.00')
+    expect(container.textContent).toContain('日常消费0.00实际结余-300.00')
+    expect(container.textContent).not.toContain('日常结余')
     expect(container.textContent).not.toContain('上月酒店')
   })
 
@@ -460,10 +461,12 @@ describe('monthly overview', () => {
     await clickAction('分类预算')
     await clickAction('查看历史分类日常支出')
     expect(container.textContent).toContain('2027-02-01 至 2027-02-28')
-    await clickAction('筛选 (5)')
+    await clickAction('筛选 (4)')
     const selects = document.querySelector('[role="dialog"]')!.querySelectorAll('select')
-    expect(selects[0].value).toBe('2027')
-    expect(selects[2].value).toBe('历史分类')
+    expect(selects).toHaveLength(2)
+    expect(selects[0].value).toBe('expense')
+    expect(document.querySelector('input[type=date]')).toHaveProperty('value', '2027-02-01')
+    expect(selects[1].value).toBe('历史分类')
   })
 })
 
@@ -490,7 +493,7 @@ describe('category budgets', () => {
     expect(container.querySelector('[aria-label="餐饮分类预算"]')?.textContent).toContain('已用25.00额度20.00已超出5.00')
 
     await clickAction('查看餐饮日常支出')
-    expect(container.textContent).toContain('2026年 · 支出 · 支出仅含日常消费 · 餐饮 · 2026-11-01 至 2026-11-30')
+    expect(container.textContent).toContain('2026-11-01 至 2026-11-30 · 支出 · 支出仅含日常消费 · 餐饮')
     expect(container.textContent).toContain('找到 1 笔')
     expect(container.textContent).toContain('日常午餐')
     await popAfterClick('返回')
@@ -622,6 +625,21 @@ describe('linked ledger workflows', () => {
     expect(container.textContent).toContain('收入分类')
   })
 
+  it('shows a dismissible first backup prompt and checks the weekly interval only after changes', async () => {
+    await clickAction('关闭备份提醒')
+    expect(container.textContent).not.toContain('去导出 JSON')
+    await openButton('设置')
+    vi.mocked(getBackupStatus).mockResolvedValue({ lastJsonAt: '2026-11-14', lastExportAt: '2026-11-14', changes: 1 })
+    vi.setSystemTime(new Date(2026, 10, 21, 12))
+    await openButton('首页')
+    expect(container.textContent).toContain('去导出 JSON')
+    await clickAction('建议备份账本 · 去导出 JSON')
+    expect(window.location.pathname).toBe('/settings')
+    vi.mocked(getBackupStatus).mockResolvedValue({ lastJsonAt: '2026-11-14', lastExportAt: '2026-11-14', changes: 0 })
+    await openButton('首页')
+    expect(container.textContent).not.toContain('去导出 JSON')
+  })
+
   it('keeps settings in the bottom bar and separates destructive actions from backups', async () => {
     expect(container.querySelectorAll('nav button')).toHaveLength(5)
     await openButton('设置')
@@ -634,13 +652,30 @@ describe('linked ledger workflows', () => {
     expect(mutateLedger).not.toHaveBeenCalled()
   })
 
+  it('keeps the legacy restore warning and does not write data on preview', async () => {
+    await openButton('设置')
+    const file = new File([], 'legacy.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: async () => JSON.stringify({
+      version: 2, exportedAt: '2026-11-01', transactions, savingsBuckets: [], savingsMovements: [], openingDisposableBalance: 20,
+    }) })
+    await chooseImportFile(file)
+    await clickAction('预览导入')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('恢复账单与储蓄')
+    expect(dialog.textContent).not.toContain('恢复完整账本')
+    await act(async () => [...dialog.querySelectorAll('label')].find((label) => label.textContent === '恢复账单与储蓄')!.click())
+    expect(dialog.textContent).toContain('保留现有预算、模板和周期提醒')
+    expect(importBackupData).not.toHaveBeenCalled()
+  })
+
   it('links the imported data to an unfiltered ledger and savings and keeps the result on return', async () => {
     await openButton('设置')
-    const backup = { transactions, savingsBuckets: [createGeneralSavingsBucket()], savingsMovements: [], openingDisposableBalance: 0 }
+    const backup = { transactions, budgets, categoryBudgets, billTemplates, savingsBuckets: [createGeneralSavingsBucket()], savingsMovements: [], openingDisposableBalance: 0 }
     const file = new File([], 'backup.json', { type: 'application/json' })
     Object.defineProperty(file, 'text', { value: async () => serializeBackup(backup) })
     await chooseImportFile(file)
     await clickAction('预览导入')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('恢复完整账本')
     await clickAction('确认合并')
     expect(importBackupData).toHaveBeenCalledWith(backup, 'merge')
     expect(refreshLedger).toHaveBeenCalledTimes(1)

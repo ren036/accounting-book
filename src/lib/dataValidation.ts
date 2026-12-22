@@ -1,6 +1,8 @@
+import type { CategoryBudget, MonthlyBudget } from '../domain/budget'
+import type { BillTemplate } from '../domain/templates'
 import { GENERAL_SAVINGS_BUCKET_ID, isSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
 import type { Transaction } from '../domain/transaction'
-import { isSupportedOccurredAt } from './dates'
+import { isSupportedOccurredAt, todayInputValue } from './dates'
 import { fromCents, toCents } from './money'
 
 function record(value: unknown): Record<string, unknown> {
@@ -87,4 +89,44 @@ export function validateSavingsLedger(buckets: SavingsBucket[], movements: Savin
     }
     if (bucketsById.get(bucketId)?.status === 'cancelled' && cents !== 0) throw new Error('已取消专项仍有余额，请检查自动退回记录')
   }
+}
+
+function budgetMonth(month: unknown): string {
+  if (typeof month !== 'string' || !isSupportedOccurredAt(`${month}-01`)) throw new Error('预算月份无效')
+  return month
+}
+
+export function validateBudget(value: unknown): MonthlyBudget {
+  const item = record(value)
+  return { month: budgetMonth(item.month), amount: requireMoney(item.amount, '预算金额') }
+}
+
+export function validateCategoryBudget(value: unknown): CategoryBudget {
+  const item = record(value)
+  if (typeof item.category !== 'string' || !item.category.trim()) throw new Error('请选择预算分类')
+  return { month: budgetMonth(item.month), category: item.category, amount: requireMoney(item.amount, '分类预算金额') }
+}
+
+function reminderDate(value: unknown): string {
+  const date = requireDate(value)
+  if (date.length !== 10) throw new Error('提醒日期须为 YYYY-MM-DD')
+  return date
+}
+
+export function validateBillTemplate(value: unknown): BillTemplate {
+  const item = record(value)
+  const name = text(item.name, '模板名称').trim()
+  if (name.length > 40) throw new Error('模板名称须为 1 至 40 个字符')
+  if (typeof item.includeInBudget !== 'boolean') throw new Error('缺少模板的日常消费标记')
+  const { id, type, amount, category, note, includeInBudget } = validateTransaction({ ...item, occurredAt: todayInputValue() })
+  let reminder: BillTemplate['reminder'] = null
+  if (item.reminder !== null) {
+    const { frequency, startDate, paused } = record(item.reminder)
+    if ((frequency !== 'weekly' && frequency !== 'monthly' && frequency !== 'yearly') || typeof paused !== 'boolean') {
+      throw new Error('请选择有效的周期和提醒日期')
+    }
+    reminder = { frequency, startDate: reminderDate(startDate), paused }
+  }
+  const lastHandledDate = item.lastHandledDate === null ? null : reminderDate(item.lastHandledDate)
+  return { id, type, amount, category, note, includeInBudget, name, reminder, lastHandledDate }
 }

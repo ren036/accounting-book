@@ -40,7 +40,6 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
   const overviewMonths = [...new Set([...monthsByDate.keys(), ...yearBudgets.keys(), ...categoryCounts.keys()])].sort().reverse()
   const daily = expenseScope === 'daily'
   const expenseLabel = daily ? '日常消费' : '支出'
-  const balanceLabel = daily ? '日常结余' : '结余'
 
   return (
     <PageLayout header={<>
@@ -69,7 +68,7 @@ export function StatsPage({ transactions, budgets, categoryBudgets, year, availa
           <SimpleGrid cols={3} spacing={0}>
             <SummaryMetric label="总收入" value={formatMoney(summary.income)} color="teal.7" />
             <SummaryMetric label={daily ? expenseLabel : '总支出'} value={formatMoney(summary.expense)} />
-            <SummaryMetric label={balanceLabel} value={`${summary.balance >= 0 ? '+' : ''}${formatMoney(summary.balance)}`} color={balanceColor(summary.balance)} />
+            <SummaryMetric label="实际结余" value={`${summary.actualBalance >= 0 ? '+' : ''}${formatMoney(summary.actualBalance)}`} color={balanceColor(summary.actualBalance)} />
           </SimpleGrid>
         </Paper>
 

@@ -5,8 +5,8 @@ import { TransactionGroups } from '../components/TransactionGroups'
 import { expenseCategories, incomeCategories } from '../domain/categories'
 import { groupTransactionsByDay } from '../domain/summary'
 import type { Transaction } from '../domain/transaction'
-import { countSearchFilters, defaultSearchFilters, filterSearchTransactions, summarizeSearchResults, validateSearchFilters, type TransactionSearchFilters } from '../domain/transactionSearch'
-import { currentYear } from '../lib/dates'
+import { countSearchFilters, defaultSearchFilters, filterSearchTransactions, summarizeSearchResults, validateSearchFilters, monthSearchFilters, yearSearchFilters, type TransactionSearchFilters } from '../domain/transactionSearch'
+import { currentMonth, currentYear, shiftMonth } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { balanceColor, EmptyState, SummaryMetric } from '../ui/display'
 import { PageHeading, PageLayout } from '../ui/layout'
@@ -28,11 +28,13 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
   const [filterOpen, setFilterOpen] = useState(false)
   const [draft, setDraft] = useState(filters)
   const draftError = validateSearchFilters(draft)
-  const availableYears = useMemo(() => {
-    const years = new Set([currentYear(), ...transactions.map((item) => item.occurredAt.slice(0, 4))])
-    if (filters.year !== 'all') years.add(filters.year)
-    return [...years].sort().reverse()
-  }, [transactions, filters.year])
+  const month = currentMonth()
+  const shortcuts = [
+    { label: '全部', dates: { startDate: '', endDate: '' } },
+    { label: '本月', dates: monthSearchFilters(month) },
+    { label: '上月', dates: monthSearchFilters(shiftMonth(month, -1)) },
+    { label: '今年', dates: yearSearchFilters(currentYear()) },
+  ]
   const appliedCategory = draft.type === filters.type ? filters.category : ''
   const categories = useMemo(() => {
     const defaults = draft.type === 'income' ? incomeCategories : draft.type === 'expense' ? expenseCategories : [...expenseCategories, ...incomeCategories]
@@ -40,14 +42,19 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
     return [...new Set([...defaults, ...recorded, appliedCategory].filter(Boolean))]
   }, [transactions, draft.type, appliedCategory])
   const results = useMemo(() => filterSearchTransactions(transactions, query, filters), [transactions, query, filters])
-  const groups = useMemo(() => groupTransactionsByDay(results).map((group) => ({ ...group, label: filters.year === 'all' ? `${group.date.slice(0, 4)}年${group.label}` : group.label })), [results, filters.year])
+  const groups = useMemo(() => groupTransactionsByDay(results).map((group) => ({
+    ...group, label: `${group.date.slice(0, 4)}年${group.label}`,
+  })), [results])
+  const { startDate, endDate } = filters
+  const fullYear = startDate.endsWith('-01-01') && endDate === `${startDate.slice(0, 4)}-12-31`
+  const dateLabel = fullYear ? `${startDate.slice(0, 4)}年`
+    : startDate || endDate ? `${startDate || '不限开始'} 至 ${endDate || '不限结束'}` : '全部日期'
   const summary = useMemo(() => summarizeSearchResults(results), [results])
   const filterCount = countSearchFilters(filters)
   const conditionText = [
-    filters.year === 'all' ? '全部年份' : `${filters.year}年`,
+    dateLabel,
     transactionTypes.find(({ value }) => value === filters.type)?.label,
     filters.expenseScope === 'daily' ? '支出仅含日常消费' : '', filters.category,
-    filters.startDate || filters.endDate ? `${filters.startDate || '不限开始'} 至 ${filters.endDate || '不限结束'}` : '',
     filters.minAmount || filters.maxAmount ? `金额 ${filters.minAmount || '0'} 至 ${filters.maxAmount || '不限'}` : '',
   ].filter(Boolean).join(' · ')
 
@@ -93,15 +100,24 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
           if (draftError) return
           onFiltersChange({ ...draft, minAmount: draft.minAmount.trim(), maxAmount: draft.maxAmount.trim() }); setFilterOpen(false)
         }}>
-          <NativeSelect label="年份" value={draft.year} onChange={(event) => setDraft({ ...draft, year: event.target.value })} data={[{ value: 'all', label: '全部年份' }, ...availableYears.map((year) => ({ value: year, label: `${year}年` }))]} />
           <NativeSelect label="收支类型" value={draft.type} onChange={(event) => setDraft(changeType(event.target.value as TransactionSearchFilters['type'], draft))} data={transactionTypes} />
           <NativeSelect label="分类" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} data={[{ value: '', label: '全部分类' }, ...categories.map((category) => ({ value: category, label: category }))]} />
           {draft.type !== 'income' && <Box><Text size="sm" fw={500} mb={4}>支出范围</Text><SegmentedControl fullWidth aria-label="支出范围" value={draft.expenseScope} onChange={(value) => setDraft({ ...draft, expenseScope: value as TransactionSearchFilters['expenseScope'] })} data={[{ value: 'all', label: '全部支出' }, { value: 'daily', label: '仅日常消费' }]} /></Box>}
+          <Box>
+            <Text size="sm" fw={500} mb={4}>日期范围</Text>
+            <Group grow gap={6} wrap="nowrap">
+              {shortcuts.map(({ label, dates }) => {
+                const active = dates.startDate === draft.startDate && dates.endDate === draft.endDate
+                return <Button key={label} type="button" size="xs" px={2} aria-pressed={active}
+                  variant={active ? 'filled' : 'light'} onClick={() => setDraft({ ...draft, ...dates })}>{label}</Button>
+              })}
+            </Group>
+          </Box>
           <SimpleGrid cols={2} spacing="xs">
             <TextInput label="开始日期" type="date" value={draft.startDate} onChange={(event) => setDraft({ ...draft, startDate: event.target.value })} />
             <TextInput label="结束日期" type="date" value={draft.endDate} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} />
           </SimpleGrid>
-          <Text size="xs" c="dimmed" mt={-8}>包含起止日期；年份和日期范围同时生效。</Text>
+          <Text size="xs" c="dimmed" mt={-8}>可自定义起止日期，包含首尾两天。</Text>
           <SimpleGrid cols={2} spacing="xs">
             <TextInput label="最低金额" inputMode="decimal" placeholder="不限" value={draft.minAmount} onChange={(event) => setDraft({ ...draft, minAmount: event.target.value })} />
             <TextInput label="最高金额" inputMode="decimal" placeholder="不限" value={draft.maxAmount} onChange={(event) => setDraft({ ...draft, maxAmount: event.target.value })} />

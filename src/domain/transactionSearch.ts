@@ -4,7 +4,6 @@ import { sumTransactionAmounts } from './summary'
 import { isDailyExpense, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from './transaction'
 
 export type TransactionSearchFilters = {
-  year: string
   type: 'all' | TransactionType
   expenseScope: TransactionScope
   category: string
@@ -15,15 +14,18 @@ export type TransactionSearchFilters = {
 }
 
 export const defaultSearchFilters: TransactionSearchFilters = {
-  year: 'all', type: 'all', expenseScope: 'all', category: '', startDate: '', endDate: '', minAmount: '', maxAmount: '',
+  type: 'all', expenseScope: 'all', category: '', startDate: '', endDate: '', minAmount: '', maxAmount: '',
 }
 
 export function monthSearchFilters(month: string) {
-  return { year: month.slice(0, 4), startDate: `${month}-01`, endDate: getMonthEndDate(month) }
+  return { startDate: `${month}-01`, endDate: getMonthEndDate(month) }
+}
+
+export function yearSearchFilters(year: string) {
+  return { startDate: `${year}-01-01`, endDate: `${year}-12-31` }
 }
 
 export function validateSearchFilters(filters: TransactionSearchFilters): string | null {
-  if (filters.year !== 'all' && !isSupportedOccurredAt(`${filters.year}-01-01`)) return '请选择有效年份'
   for (const date of [filters.startDate, filters.endDate]) {
     if (date && (date.length !== 10 || !isSupportedOccurredAt(date))) return '请选择有效日期'
   }
@@ -42,8 +44,7 @@ export function filterSearchTransactions(transactions: Transaction[], query: str
   const filtered = transactions.filter((transaction) => {
     const date = transaction.occurredAt.slice(0, 10)
     const amount = toCents(transaction.amount)
-    return (filters.year === 'all' || date.startsWith(`${filters.year}-`))
-      && (filters.type === 'all' || transaction.type === filters.type)
+    return (filters.type === 'all' || transaction.type === filters.type)
       && (filters.expenseScope !== 'daily' || transaction.type === 'income' || isDailyExpense(transaction))
       && (!filters.category || transaction.category === filters.category)
       && (!filters.startDate || date >= filters.startDate)
@@ -59,7 +60,7 @@ export function summarizeSearchResults(transactions: Transaction[]) {
 }
 
 export function countSearchFilters(filters: TransactionSearchFilters): number {
-  return Number(filters.year !== 'all') + Number(filters.type !== 'all') + Number(filters.expenseScope !== 'all')
+  return Number(filters.type !== 'all') + Number(filters.expenseScope !== 'all')
     + Number(Boolean(filters.category)) + Number(Boolean(filters.startDate || filters.endDate))
     + Number(Boolean(filters.minAmount.trim() || filters.maxAmount.trim()))
 }

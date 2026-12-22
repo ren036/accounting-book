@@ -15,11 +15,33 @@ function sample(): BackupData {
 }
 
 describe('backup validation and round trips', () => {
-  it('round trips JSON without exporting budgets', () => {
-    const data = sample()
-    const exported = serializeBackup({ ...data, ...{ budgets: [{ month: '2026-11', amount: 999 }] } })
-    expect(JSON.parse(exported)).not.toHaveProperty('budgets')
-    expect(parseBackup(exported)).toEqual(data)
+  const budget = { month: '2026-11', amount: 999 }
+  const template = {
+    id: 'rent', type: 'expense' as const, name: '房租', amount: 300, category: '住房', note: '', includeInBudget: false,
+    reminder: { frequency: 'monthly' as const, startDate: '2025-12-31', paused: true }, lastHandledDate: '2026-02-28',
+  }
+  const full = { ...sample(), budgets: [budget], categoryBudgets: [{ ...budget, category: '住房' }], billTemplates: [template] }
+
+  it('round trips all ledger data and reads legacy JSON without synthesizing empty tables', () => {
+    const exported = serializeBackup(full)
+    expect(JSON.parse(exported).version).toBe(3)
+    expect(parseBackup(exported)).toEqual(full)
+    expect(parseBackup(JSON.stringify({ version: 2, exportedAt: '2026-11-19', ...sample() }))).toEqual(sample())
+  })
+
+  it.each([
+    { budgets: undefined }, { categoryBudgets: null }, { billTemplates: undefined },
+    { budgets: [budget, budget] }, { categoryBudgets: [...full.categoryBudgets, ...full.categoryBudgets] },
+    { budgets: [{ month: '2026-13', amount: 10 }] }, { categoryBudgets: [{ ...budget, category: ' ' }] },
+    { billTemplates: [template, template] }, { billTemplates: [{ ...template, lastHandledDate: '2026-02-29' }] },
+    { billTemplates: [{ ...template, reminder: { ...template.reminder, paused: 'true' } }] },
+    { billTemplates: [{ ...template, reminder: { ...template.reminder, frequency: 'daily' } }] },
+  ])('rejects invalid full backup fields %s', (fields) => {
+    expect(() => parseBackup(JSON.stringify({ version: 3, exportedAt: '2026-11-19', ...full, ...fields }))).toThrow()
+  })
+
+  it('rejects a version 3 backup missing all extended data', () => {
+    expect(() => parseBackup(JSON.stringify({ version: 3, exportedAt: '2026-11-19', ...sample() }))).toThrow()
   })
 
   it('round trips Excel without a budget sheet', () => {

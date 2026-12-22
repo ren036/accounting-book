@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { calibrateDisposableBalance, clearAllData, confirmBillReminder, db, deleteCategoryBudget, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, importNewTransactions, inheritPreviousBudget, listTransactions, loadBackupSnapshot, loadLedgerSnapshot, recordBackupExport, saveBillTemplate, saveBudget, saveCategoryBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setBillReminderPaused, setPreference, skipBillReminder } from './db'
 import { createGeneralSavingsBucket, getBucketBalance, summarizeDisposable, type SavingsBucket } from '../domain/savings'
-import type { BackupData } from './backup'
+import { parseBackup, serializeBackup, type BackupData } from './backup'
 import { nextReminderDate, type BillTemplateDraft } from '../domain/templates'
 
 const transaction = { id: 't', type: 'expense' as const, amount: 20, category: '餐饮', note: '', occurredAt: '2026-11-19', includeInBudget: true }
@@ -24,8 +24,9 @@ describe('ledger snapshot', () => {
     const snapshot = await loadLedgerSnapshot()
     expect(snapshot).toMatchObject({
       transactions: [transaction], budgets: [budget], openingDisposableBalance: 120.5,
-      savingsAmountsHidden: true, balanceCardBackground: 'cover', savingsMovements: [],
+      savingsAmountsHidden: true, savingsMovements: [],
     })
+    expect(await getPreference('balance-card-background')).toBe('cover')
     expect(snapshot.savingsBuckets.map(({ kind }) => kind)).toEqual(['general'])
   })
 })
@@ -79,6 +80,7 @@ describe('bill templates', () => {
 
   it('confirms a period once even when two requests try to save it concurrently', async () => {
     await saveBillTemplate(template, 'create')
+    await recordBackupExport((await loadBackupSnapshot()).revision)
     const results = await Promise.allSettled([
       confirmBillReminder(template.id, due, { ...transaction, id: 'first', occurredAt: due }),
       confirmBillReminder(template.id, due, { ...transaction, id: 'second', occurredAt: due }),
@@ -93,6 +95,7 @@ describe('bill templates', () => {
 
   it('rolls back an inserted bill if updating the period fails', async () => {
     await saveBillTemplate(template, 'create')
+    await recordBackupExport((await loadBackupSnapshot()).revision)
     vi.spyOn(db.billTemplates, 'put').mockRejectedValueOnce(new Error('模拟写入失败'))
     await expect(confirmBillReminder(template.id, due, transaction)).rejects.toThrow('模拟写入失败')
     expect(await db.transactions.count()).toBe(0)
@@ -116,6 +119,90 @@ describe('bill templates', () => {
 })
 
 describe('atomic backup operations', () => {
+  const budget = { month: '2026-11', amount: 80 }
+  const category = { ...budget, category: '餐饮' }
+  const template = {
+    id: 'monthly', name: '月费', amount: 10, category: '服务', type: 'expense' as const, note: '', includeInBudget: true,
+    reminder: { frequency: 'monthly' as const, startDate: '2026-01-31', paused: true }, lastHandledDate: '2026-02-28',
+  }
+  const full = { ...backup(), budgets: [budget], categoryBudgets: [category], billTemplates: [template] }
+
+  it('opens an existing v12 ledger and prepares a complete export without modifying any stored record', async () => {
+    await db.transactions.bulkPut(full.transactions)
+    await db.savingsBuckets.bulkPut(full.savingsBuckets)
+    await db.savingsMovements.add({ id: 'deposit', bucketId: 'general-savings', type: 'deposit', amount: 10, occurredAt: '2026-01-01', note: '' })
+    await db.budgets.bulkPut(full.budgets)
+    await db.categoryBudgets.bulkPut(full.categoryBudgets)
+    await db.billTemplates.bulkPut(full.billTemplates)
+    await db.preferences.bulkPut([
+      { key: 'balance-card-background', value: 'my-original-image' },
+      { key: 'opening-disposable-balance', value: '200' },
+      { key: 'savings-amounts-hidden', value: 'true' },
+      { key: 'last-export-at', value: '2026-01-15 12:00:00' },
+      { key: 'last-export-revision', value: '18' },
+      { key: 'data-revision', value: '18' },
+    ])
+    const allTables = () => Promise.all(db.tables.map((table) => table.toArray()))
+    const before = await allTables()
+    db.close()
+    await db.open()
+    expect(db.verno).toBe(12)
+    await ensureGeneralSavingsBucket()
+    const ledger = await loadLedgerSnapshot()
+    expect(ledger.savingsAmountsHidden).toBe(true)
+    expect(await getBackupStatus()).toMatchObject({ lastExportAt: '2026-01-15 12:00:00', lastJsonAt: null })
+    const json = serializeBackup((await loadBackupSnapshot()).data)
+    expect(parseBackup(json)).toEqual({ ...full, savingsMovements: ledger.savingsMovements })
+    expect(json).not.toContain('my-original-image')
+    expect(await allTables()).toEqual(before)
+  })
+
+  it('restores a complete snapshot with reminder progress and keeps the old cover and privacy setting', async () => {
+    await setPreference('balance-card-background', 'old-cover')
+    await setPreference('savings-amounts-hidden', 'true')
+    await importBackupData(full, 'restore')
+    const exported = serializeBackup((await loadBackupSnapshot()).data)
+    await saveBudget({ month: '2026-12', amount: 123 })
+    await setBillReminderPaused(template.id, false)
+    await importBackupData(parseBackup(exported), 'restore')
+    expect((await loadBackupSnapshot()).data).toEqual(full)
+    expect(await getPreference('balance-card-background')).toBe('old-cover')
+    expect(await getPreference('savings-amounts-hidden')).toBe('true')
+    await importBackupData(backup(), 'restore')
+    expect((await loadBackupSnapshot()).data).toMatchObject({ budgets: [budget], categoryBudgets: [category], billTemplates: [template] })
+  })
+
+  it('adds missing budgets and templates on merge and keeps local conflicts on reimport', async () => {
+    await importBackupData(full, 'merge')
+    await saveBudget({ ...budget, amount: 111 })
+    await saveCategoryBudget({ ...category, amount: 22 }, 'edit')
+    await setBillReminderPaused(template.id, false)
+    const edited = await loadBackupSnapshot()
+    await importBackupData(full, 'merge')
+    expect((await loadBackupSnapshot()).data).toEqual(edited.data)
+    expect(edited.data.billTemplates[0].reminder?.paused).toBe(false)
+    expect(edited.data.openingDisposableBalance).toBe(0)
+  })
+
+  it('rolls back all tables and the revision when a full restore fails', async () => {
+    await importBackupData(full, 'restore')
+    const before = await loadBackupSnapshot()
+    vi.spyOn(db.savingsMovements, 'bulkPut').mockRejectedValueOnce(new Error('disk full'))
+    await expect(importBackupData({ ...full, budgets: [], categoryBudgets: [], billTemplates: [], transactions: [] }, 'restore')).rejects.toThrow('disk full')
+    expect(await loadBackupSnapshot()).toEqual(before)
+  })
+
+  it('only counts full JSON exports towards backup reminders', async () => {
+    await importBackupData(full, 'restore')
+    await recordBackupExport((await loadBackupSnapshot()).revision, 'xlsx')
+    expect(await getBackupStatus()).toMatchObject({ changes: 1, lastJsonAt: null })
+    await recordBackupExport((await loadBackupSnapshot()).revision, 'json')
+    await setBillReminderPaused(template.id, false)
+    await deleteCategoryBudget(category.month, category.category)
+    await recordBackupExport((await loadBackupSnapshot()).revision, 'xlsx')
+    expect((await getBackupStatus()).changes).toBe(2)
+  })
+
   it('restores the backup while retaining local budgets and appearance', async () => {
     await saveBudget({ month: '2026-11', amount: 1000 })
     await setPreference('balance-card-background', 'local-cover')
@@ -163,7 +250,7 @@ describe('atomic backup operations', () => {
     await recordBackupExport(snapshot.revision)
     expect((await getBackupStatus()).changes).toBe(1)
     await saveBudget({ month: '2026-11', amount: 10 })
-    expect((await getBackupStatus()).changes).toBe(1)
+    expect((await getBackupStatus()).changes).toBe(2)
   })
 
   it('keeps appearance settings and accounts for a backup that finishes after a ledger reset', async () => {
@@ -263,7 +350,7 @@ describe('inheriting monthly budgets', () => {
     await inheritPreviousBudget('2027-01')
     expect(await db.budgets.get('2027-01')).toEqual({ month: '2027-01', amount: 3000.5 })
     expect(await db.budgets.get('2026-12')).toEqual({ month: '2026-12', amount: 3000.5 })
-    expect((await getBackupStatus()).changes).toBe(0)
+    expect((await getBackupStatus()).changes).toBe(2)
   })
 
   it('does not overwrite an existing month, even on repeat clicks', async () => {
@@ -302,14 +389,14 @@ describe('category budgets', () => {
     expect((await loadLedgerSnapshot()).categoryBudgets).toEqual([previous, travel])
   })
 
-  it('rejects invalid limits and keeps valid limits device-local until the ledger is cleared', async () => {
+  it('backs up valid limits, preserving them when importing legacy data', async () => {
     await expect(saveCategoryBudget({ ...mealLimit, month: '2026-13' }, 'create')).rejects.toThrow('月份无效')
     await expect(saveCategoryBudget({ ...mealLimit, category: ' ' }, 'create')).rejects.toThrow('请选择预算分类')
     await expect(saveCategoryBudget({ ...mealLimit, amount: 0 }, 'create')).rejects.toThrow('分类预算金额')
     await ensureGeneralSavingsBucket()
     const before = await loadBackupSnapshot()
     await saveCategoryBudget(mealLimit, 'create')
-    expect(await loadBackupSnapshot()).toEqual(before)
+    expect(await loadBackupSnapshot()).toEqual({ data: { ...before.data, categoryBudgets: [mealLimit] }, revision: before.revision + 1 })
     await importBackupData(backup(), 'restore')
     expect((await loadLedgerSnapshot()).categoryBudgets).toEqual([mealLimit])
     await clearAllData()
