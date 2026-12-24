@@ -1,3 +1,4 @@
+import { lazy } from 'react'
 import { Button, Center, Flex, Text } from '@mantine/core'
 import { useOutlet, useParams, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
@@ -5,10 +6,11 @@ import { dueReminderDate } from '../domain/templates'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { isSupportedOccurredAt, todayInputValue } from '../lib/dates'
 import { deleteTransaction } from '../lib/db'
-import { EditTransactionPage } from '../pages/EditTransactionPage'
-import { EntryPage } from '../pages/EntryPage'
-import { TransactionDetailPage } from '../pages/TransactionDetailPage'
 import { transactionPath } from './ledgerPaths'
+
+const EditTransactionPage = lazy(async () => ({ default: (await import('../pages/EditTransactionPage')).EditTransactionPage }))
+const EntryPage = lazy(async () => ({ default: (await import('../pages/EntryPage')).EntryPage }))
+const TransactionDetailPage = lazy(async () => ({ default: (await import('../pages/TransactionDetailPage')).TransactionDetailPage }))
 
 export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
   const { back, open } = useLedgerNavigation()

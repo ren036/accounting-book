@@ -141,6 +141,10 @@ vite.config.ts                  Vite 和 PWA 配置
 
 六款 SVG 原稿保存在 [design/icons](design/icons)。当前使用 **5 号「日出书页」**。网页和 PWA 使用 `public/` 下的图标，Android 使用原生启动器资源。
 
+iPhone 主屏幕已安装的图标不会随网页版本自动替换。保留原入口可继续使用本地账本。重新添加的入口可能使用独立存储，请先在原入口导出 JSON 备份并核对数据。
+
+更换 `public/icon.svg` 后，在已安装 sharp 的环境运行 `node scripts/generate-launch.cjs`，一起提交 `public/launch/` 里的 iPhone 竖屏启动图。构建时按文件名生成对应的屏幕尺寸与像素比条件。启动图由系统选取，不加入离线预缓存。
+
 | 1 暮色账本 | 2 薄荷钱包 | 3 朱红账簿 | 4 小猫账单 | 5 日出书页 | 6 蓝色随记 |
 | --- | --- | --- | --- | --- | --- |
 | <img src="design/icons/01-dusk.svg" width="84" alt="暮色账本"> | <img src="design/icons/02-wallet.svg" width="84" alt="薄荷钱包"> | <img src="design/icons/03-red-ledger.svg" width="84" alt="朱红账簿"> | <img src="design/icons/04-cat.svg" width="84" alt="小猫账单"> | <img src="design/icons/05-sunrise.svg" width="84" alt="日出书页"> | <img src="design/icons/06-pencil.svg" width="84" alt="蓝色随记"> |
@@ -369,6 +373,8 @@ https://accounting-book.pages.dev/
 网络或安装失败会自动重试，离线时继续使用已缓存的版本。不要清除网站数据，账本保存在本机。Android 安装包仍通过安装新版 APK 更新。
 
 ### 跨构建验证
+
+在提供 Playwright、Chrome 和 WebKit 的测试环境运行 `npm run build` 和 `node scripts/verify-startup.mjs`，检查首次打开、样式下载延迟和手动重试。iOS 系统启动图与已安装的桌面图标需另用真机检查。
 
 保留两份不同的生产构建，在提供 Playwright 和 Chrome 的测试环境运行 `node scripts/verify-update.mjs 旧构建目录 新构建目录`。脚本只在临时浏览器配置和本地端口创建测试账单，覆盖下载失败、离线重启、稍后更新、手动切换、另一窗口的未保存输入及升级后账单读取。
 

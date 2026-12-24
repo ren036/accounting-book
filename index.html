@@ -9,7 +9,6 @@
     <title>记账本</title>
     <link rel="icon" type="image/png" sizes="192x192" href="/sunrise-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/sunrise-180.png" />
-    <link rel="stylesheet" href="/src/palettes.css" />
     <script>
       try {
         const scheme = localStorage.getItem('accounting-book-color-scheme') === 'dark' ? 'dark' : 'light'
@@ -47,16 +46,35 @@
         width: 58px;
         height: 58px;
         border-radius: 13px;
-        background: url("/sunrise-180.png") center / cover;
+        background: var(--boot-icon) center / cover;
         box-shadow: 0 10px 28px rgb(17 24 39 / 18%);
       }
 
       .app-boot__title {
         font-size: 17px;
         font-weight: 750;
+        line-height: 24px;
         letter-spacing: 0.08em;
       }
 
+      .app-boot__retry {
+        position: absolute;
+        top: calc(50% + 64px);
+        color: inherit;
+        font-size: 14px;
+        text-align: center;
+      }
+
+      .app-boot__retry button {
+        display: block;
+        margin: 10px auto;
+        padding: 10px 20px;
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        color: var(--accent);
+        background: var(--paper);
+        font: inherit;
+      }
     </style>
   </head>
   <body>
@@ -64,8 +82,21 @@
       <div class="app-boot" role="status" aria-label="记账本正在启动">
         <div class="app-boot__mark" aria-hidden="true"></div>
         <div class="app-boot__title">记账本</div>
+        <div class="app-boot__retry" hidden>
+          加载时间较长，请检查网络连接
+          <button type="button">重新加载</button>
+        </div>
       </div>
     </div>
+    <script>
+      // Only the initial HTML has this button. React removes it before any input is possible.
+      setTimeout(() => {
+        const retry = document.querySelector('.app-boot__retry')
+        if (!retry) return
+        retry.hidden = false
+        retry.querySelector('button').onclick = () => location.reload()
+      }, 10000)
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

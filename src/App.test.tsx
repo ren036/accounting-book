@@ -76,7 +76,11 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await Promise.all([import('./pages/StatsPage'), import('./pages/MonthTransactionsPage'), import('./pages/TransactionSearchPage'), import('./pages/SettingsPage'), import('./pages/BillTemplatesPage')])
+  await Promise.all([
+    import('./pages/StatsPage'), import('./pages/MonthTransactionsPage'), import('./pages/TransactionSearchPage'),
+    import('./pages/SettingsPage'), import('./pages/BillTemplatesPage'), import('./pages/FundsPage'),
+    import('./pages/EntryPage'), import('./pages/EditTransactionPage'), import('./pages/TransactionDetailPage'),
+  ])
   await act(async () => root.render(<MantineProvider env="test"><ModalsProvider><App /></ModalsProvider></MantineProvider>))
 })
 

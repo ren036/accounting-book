@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import packageJson from './package.json'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 
 const updatedAt = new Date().toISOString()
 const buildInfo = {
@@ -11,6 +11,23 @@ const buildInfo = {
   updatedAt,
 }
 const changelog = existsSync('CHANGELOG.md') ? readFileSync('CHANGELOG.md', 'utf8') : ''
+
+function launchImages() {
+  return readdirSync('public/launch').filter(file => file.endsWith('.png')).map(file => {
+    const match = /^(\d+)x(\d+)@(\d)x\.png$/.exec(file)
+    if (!match) throw new Error('无法识别启动图尺寸 ' + file)
+    const [, width, height, scale] = match
+    return {
+      tag: 'link',
+      injectTo: 'head' as const,
+      attrs: {
+        rel: 'apple-touch-startup-image',
+        href: '/launch/' + file,
+        media: `screen and (device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
+      },
+    }
+  })
+}
 
 export default defineConfig(({ mode }) => ({
   build: {
@@ -22,6 +39,25 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    {
+      name: 'app-startup',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          const palette = readFileSync('src/palettes.css', 'utf8')
+          const icon = readFileSync('public/icon.svg', 'base64')
+          // WebKit may block first paint even for media="print". Preload while the startup screen paints.
+          return {
+            html: html.replace(/<link rel="stylesheet"/g,
+              `<link rel="preload" as="style" data-app-style onload="this.onload=null;this.rel='stylesheet'"`),
+            tags: [
+              { tag: 'style', injectTo: 'head', children: `${palette}\n:root{--boot-icon:url("data:image/svg+xml;base64,${icon}")}` },
+              ...(mode === 'android' ? [] : launchImages()),
+            ],
+          }
+        },
+      },
+    },
     {
       name: 'app-version',
       transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'app-build', content: buildInfo.build } }],

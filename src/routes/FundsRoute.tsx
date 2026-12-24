@@ -1,12 +1,14 @@
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
 import { usePageMemory } from '../context/PageStateContext'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { currentMonth, isSupportedOccurredAt } from '../lib/dates'
 import { monthSearchFilters } from '../domain/transactionSearch'
-import { FundsPage, type FundsTab } from '../pages/FundsPage'
+import type { FundsTab } from '../pages/FundsPage'
 import { monthPath } from './ledgerPaths'
+
+const FundsPage = lazy(async () => ({ default: (await import('../pages/FundsPage')).FundsPage }))
 
 export function FundsRoute() {
   const [params, setParams] = useSearchParams()
