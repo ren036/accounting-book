@@ -350,7 +350,7 @@ https://accounting-book.pages.dev/
 
 1. 发布前同步完整的 main 分支和标签，确保工作区干净。运行 `npm run release:preview` 可只读预览版本和日志。
 2. 运行 `npm run release` 会更新 package.json、package-lock.json 和 CHANGELOG.md，通过测试与生产构建后提交版本文件、创建附注标签，并将 main 和标签一起原子推送到 origin。
-3. 若需在推送前额外验收，可先运行 `npm run release -- --local`。验收后或推送失败时，在同一发布提交再次运行 `npm run release` 即可推送。
+3. 若需在推送前额外验收，可先运行 `npm run release:local`，只创建本地提交和标签。验收后或推送失败时，在同一发布提交再次运行 `npm run release` 即可推送。
 
 ## 手机更新
 

@@ -36,7 +36,7 @@ function release() {
   const pkg = JSON.parse(read('package.json'))
   const lock = JSON.parse(read('package-lock.json'))
   if (tag && tag !== 'v' + pkg.version) throw new Error('本地版本与标签不一致，请先同步 main 及标签。')
-  if (git('tag', '--list', name) || git('ls-remote', '--tags', 'origin', 'refs/tags/' + name)) throw new Error(name + ' 已存在。')
+  if (git('tag', '--list', name) || (!local && git('ls-remote', '--tags', 'origin', 'refs/tags/' + name))) throw new Error(name + ' 已存在。')
   const previous = existsSync('CHANGELOG.md') ? read('CHANGELOG.md').replace(/^# 更新日志\s*/, '') : ''
   const files = ['package.json', 'package-lock.json', 'CHANGELOG.md']
   const original = files.map(path => existsSync(path) ? read(path) : null)
