@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => ({
         globPatterns: ['**/*.{js,css,html}'],
         globIgnores: ['**/version.json'],
       },
-      includeAssets: ['ledger-180.png', 'grain.svg', 'ledger-notes.svg', 'ledger-savings.svg'],
+      includeAssets: ['sunrise-180.png', 'grain.svg', 'ledger-notes.svg', 'ledger-savings.svg'],
       manifest: {
         name: '记账本',
         short_name: '记账本',
@@ -54,9 +54,9 @@ export default defineConfig(({ mode }) => ({
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: '/ledger-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/ledger-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/ledger-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/sunrise-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/sunrise-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/sunrise-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
         ]
       }

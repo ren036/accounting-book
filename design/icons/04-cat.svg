@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="bg" x1="0.2" x2="0.8" y2="1"><stop stop-color="#CABCF6"/><stop offset="1" stop-color="#8067BC"/></linearGradient>
+  <linearGradient id="gold" x2=".25" y2="1"><stop stop-color="#FFE493"/><stop offset="1" stop-color="#FFAC42"/></linearGradient>
+  <linearGradient id="white" x2=".3" y2="1"><stop stop-color="#FFFDF5"/><stop offset="1" stop-color="#FFEFCF"/></linearGradient>
+</defs>
+<path fill="url(#bg)" d="M0 0H512V512H0Z"/>
+<circle cx="256" cy="132" r="74" fill="#D9822A"/>
+<circle cx="256" cy="123" r="73" fill="url(#gold)"/>
+<path d="M236 79L256 102L276 79M256 102V139M235 102H277M235 121H277" fill="none" stroke="#A85A19" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M108 228Q85 88 119 96Q148 100 199 154Q255 141 313 154Q389 77 404 105Q420 129 405 228C465 367 355 381 256 381S49 358 108 228Z" fill="#503A64" stroke="#503A64" stroke-width="19" stroke-linejoin="round" transform="translate(0,8)"/>
+<path d="M108 228Q85 88 119 96Q148 100 199 154Q255 141 313 154Q389 77 404 105Q420 129 405 228C465 367 355 381 256 381S49 358 108 228Z" fill="url(#white)" stroke="#503A64" stroke-width="14" stroke-linejoin="round"/>
+<path d="M125 130Q135 130 171 166L126 196Z M387 130Q377 130 341 166L386 196Z" fill="#F29A88"/>
+<path d="M231 155L256 186L281 155Q257 150 231 155" fill="#F2B56B"/>
+<path d="M179 235V251M333 235V251" stroke="#47324F" stroke-width="25" stroke-linecap="round"/>
+<path d="M230 268Q241 282 256 264Q271 282 282 268M256 264V254" fill="none" stroke="#47324F" stroke-width="11" stroke-linecap="round"/>
+<path d="M246 248H266L256 259Z" stroke="#47324F" stroke-width="7" stroke-linejoin="round" fill="#47324F"/>
+<path d="M139 276H157M355 276H373" stroke="#F6A997" stroke-width="17" stroke-linecap="round"/>
+<path d="M127 310H385V438L343 419L300 440L256 419L213 440L169 419L127 438Z" fill="#FFFCF5" stroke="#503A64" stroke-width="14" stroke-linejoin="round"/>
+<path d="M208 351H305M208 384H264" stroke="#A89BCF" stroke-width="14" stroke-linecap="round"/>
+<g fill="#FFF1D9" stroke="#503A64" stroke-width="14"><rect x="93" y="297" width="82" height="73" rx="36"/><rect x="337" y="297" width="82" height="73" rx="36"/></g>
+</svg>

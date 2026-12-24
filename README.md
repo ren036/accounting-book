@@ -137,6 +137,14 @@ vite.config.ts                  Vite 和 PWA 配置
 
 测试文件与代码放在同一目录。账本写入成功后会确认保存并刷新当前数据。刷新失败时，可用「重试刷新」重新读取账本。
 
+## 应用图标
+
+六款 SVG 原稿保存在 [design/icons](design/icons)。当前使用 **5 号「日出书页」**。网页和 PWA 使用 `public/` 下的图标，Android 使用原生启动器资源。
+
+| 1 暮色账本 | 2 薄荷钱包 | 3 朱红账簿 | 4 小猫账单 | 5 日出书页 | 6 蓝色随记 |
+| --- | --- | --- | --- | --- | --- |
+| <img src="design/icons/01-dusk.svg" width="84" alt="暮色账本"> | <img src="design/icons/02-wallet.svg" width="84" alt="薄荷钱包"> | <img src="design/icons/03-red-ledger.svg" width="84" alt="朱红账簿"> | <img src="design/icons/04-cat.svg" width="84" alt="小猫账单"> | <img src="design/icons/05-sunrise.svg" width="84" alt="日出书页"> | <img src="design/icons/06-pencil.svg" width="84" alt="蓝色随记"> |
+
 ## 本地开发
 
 安装依赖：
