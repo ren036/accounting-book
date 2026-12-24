@@ -19,15 +19,7 @@ import { useAsyncAction } from '../hooks/useAsyncAction'
 import { usePageState } from '../context/PageStateContext'
 import type { LedgerMutation } from '../context/AppDataContext'
 import { CsvImportPreview } from './settings/CsvImportPreview'
-
-const versionUpdatedAt = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false
-}).format(new Date(__APP_BUILD_TIME__))
+import { AboutApp } from './settings/AboutApp'
 
 type SettingsPageProps = {
   transactions: Transaction[]
@@ -184,7 +176,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   }
 
   return (
-    <Stack component="section" className="journal-page settings-page" gap="md">
+    <Stack component="section" className="journal-page settings-page" gap="md" data-update-blocked={busy || !!selectedImportFile || !!preview}>
       <PageHeading title="设置" icon={Settings} />
       <Paper className="appearance-sheet" p="md">
         <Title order={3} size="h5"><Palette size={18} aria-hidden />外观</Title>
@@ -255,6 +247,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
           </Group>}
         </Stack>
       </Paper>
+      <AboutApp />
       <Paper component="section" aria-labelledby="danger-heading" className="danger-sheet" p="md">
         <Title id="danger-heading" order={3} size="h5" c="red">危险操作</Title>
         <Text mt={4} mb="md" size="sm" c="dimmed">清空后无法撤销。请先导出完整 JSON 备份并确认文件已保存。</Text>
@@ -262,9 +255,6 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
           清空全部数据
         </Button>
       </Paper>
-      <Text ta="center" size="xs" c="dimmed">
-        版本 v{__APP_VERSION__} · 更新于 {versionUpdatedAt}
-      </Text>
       <Modal opened={preview !== null} onClose={() => { if (!busy) setPreview(null) }} title={preview?.kind === 'csv' ? 'CSV 导入预览' : '确认导入内容'} centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
         {preview?.kind === 'csv' && <CsvImportPreview rows={pendingCsvRows} skipped={preview.transactions.length - pendingCsvRows.length} busy={busy} onConfirm={() => void run(confirmImport)} />}
         {preview?.kind === 'backup' && <Stack>

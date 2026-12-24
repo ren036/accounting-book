@@ -2,17 +2,33 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import packageJson from './package.json'
+import { existsSync, readFileSync } from 'node:fs'
+
+const updatedAt = new Date().toISOString()
+const buildInfo = {
+  version: packageJson.version,
+  build: updatedAt.replace(/\D/g, ''),
+  updatedAt,
+}
+const changelog = existsSync('CHANGELOG.md') ? readFileSync('CHANGELOG.md', 'utf8') : ''
 
 export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'android' ? 'dist-android' : 'dist'
   },
   define: {
-    __APP_VERSION__: JSON.stringify(packageJson.version),
-    __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString())
+    __APP_INFO__: JSON.stringify(buildInfo),
+    __CHANGELOG__: JSON.stringify(changelog),
   },
   plugins: [
     react(),
+    {
+      name: 'app-version',
+      transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'app-build', content: buildInfo.build } }],
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(buildInfo) })
+      },
+    },
     mode === 'android' && {
       name: 'android-viewport',
       // Let Capacitor place the WebView inside the system bars and display cutouts.
@@ -20,7 +36,14 @@ export default defineConfig(({ mode }) => ({
     },
     VitePWA({
       disable: mode === 'android',
-      registerType: 'prompt',
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
+      injectRegister: false,
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html}'],
+        globIgnores: ['**/version.json'],
+      },
       includeAssets: ['icon.svg', 'grain.svg', 'ledger-notes.svg', 'ledger-savings.svg'],
       manifest: {
         name: '记账本',

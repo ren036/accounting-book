@@ -132,6 +132,36 @@ async function chooseImportFile(file: File) {
   })
 }
 
+describe('bottom navigation on mobile', () => {
+  async function resizeViewport(height: number) {
+    vi.stubGlobal('visualViewport', { height, offsetTop: 0 })
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'))
+      await new Promise(requestAnimationFrame)
+    })
+  }
+
+  it('keeps all five actions on the dashboard when the visual viewport shrinks', async () => {
+    await resizeViewport(window.innerHeight - 1)
+    expect(container.querySelectorAll('nav button')).toHaveLength(5)
+    await resizeViewport(window.innerHeight - 300)
+    expect(container.querySelectorAll('nav button')).toHaveLength(5)
+  })
+
+  it('hides the bar during search input and restores it on keyboard dismissal or blur', async () => {
+    await clickAction('搜索')
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => search.focus())
+    await resizeViewport(window.innerHeight - 300)
+    expect(container.querySelector('nav')).toBeNull()
+    await resizeViewport(window.innerHeight - 34)
+    expect(container.querySelectorAll('nav button')).toHaveLength(5)
+    await resizeViewport(window.innerHeight - 300)
+    await act(async () => search.blur())
+    expect(container.querySelectorAll('nav button')).toHaveLength(5)
+  })
+})
+
 describe('journal palettes', () => {
   afterEach(() => {
     delete document.documentElement.dataset.palette
@@ -638,6 +668,18 @@ describe('linked ledger workflows', () => {
     vi.mocked(getBackupStatus).mockResolvedValue({ lastJsonAt: '2026-11-14', lastExportAt: '2026-11-14', changes: 0 })
     await openButton('首页')
     expect(container.textContent).not.toContain('去导出 JSON')
+  })
+
+  it('shows build details and offline release notes in settings', async () => {
+    await openButton('设置')
+    const about = container.querySelector('[aria-labelledby="about-heading"]')!
+    expect(about.textContent).toContain('v' + __APP_INFO__.version)
+    expect(about.textContent).toContain(__APP_INFO__.build)
+    expect(about.textContent).toContain('更新时间')
+    expect(about.contains(action('检查更新'))).toBe(true)
+    await clickAction('更新日志')
+    const log = document.querySelector('[role="dialog"]')!
+    expect(log.textContent).toContain(__CHANGELOG__ ? 'v' + __APP_INFO__.version : '暂无正式发布记录')
   })
 
   it('keeps settings in the bottom bar and separates destructive actions from backups', async () => {
