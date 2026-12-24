@@ -67,6 +67,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 20, 12))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 }))
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Object.defineProperty(document, 'fonts', { configurable: true, value: new EventTarget() })
@@ -132,14 +133,69 @@ async function chooseImportFile(file: File) {
   })
 }
 
-describe('bottom navigation on mobile', () => {
-  async function resizeViewport(height: number) {
-    vi.stubGlobal('visualViewport', { height, offsetTop: 0 })
+describe('mobile viewport and scroll boundaries', () => {
+  async function resizeViewport(height: number, offsetTop = 0) {
     await act(async () => {
-      window.dispatchEvent(new Event('resize'))
+      const viewport = window.visualViewport!
+      Object.assign(viewport, { height, offsetTop })
+      viewport.dispatchEvent(new Event('resize'))
       await new Promise(requestAnimationFrame)
     })
   }
+
+  it('keeps the frame fixed at scroll boundaries but follows a raised keyboard', async () => {
+    const frame = container.querySelector('main')!
+    await resizeViewport(window.innerHeight, -40)
+    expect(frame.style.top).toBe('0px')
+    await resizeViewport(window.innerHeight, 32)
+    expect(frame.style.top).toBe('0px')
+
+    await clickAction('搜索')
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => search.focus())
+    await resizeViewport(window.innerHeight - 300, 80)
+    expect(frame.style.top).toBe('80px')
+    await resizeViewport(window.innerHeight - 300, 340)
+    expect(frame.style.top).toBe('300px')
+    await act(async () => search.blur())
+    expect(frame.style.top).toBe('0px')
+  })
+
+  it('blocks only outward vertical drags on the active scroller without native overscroll support', async () => {
+    function drag(target: Element, dx: number, dy: number, fingers = 1) {
+      function send(type: string, clientX: number, clientY: number) {
+        const touches = Array.from({ length: fingers }, () => ({ clientX, clientY }))
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches })
+        target.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      send('touchstart', 150, 250)
+      return send('touchmove', 150 + dx, 250 + dy)
+    }
+
+    await openButton('资金')
+    const list = container.querySelector<HTMLElement>('.page-layout__content')!
+    const card = list.querySelector('.savings-summary')!
+    const outer = container.querySelector<HTMLElement>('.book-app-enter')!
+    for (const element of [list, outer]) {
+      element.style.overflowY = 'auto'
+      Object.defineProperties(element, { clientHeight: { value: 400 }, scrollHeight: { value: 800 } })
+    }
+    outer.scrollTop = 100
+    expect(drag(card, 0, 50)).toBe(true)
+    expect(drag(card, 0, -50)).toBe(false)
+    expect(drag(card, 60, 10)).toBe(false)
+    expect(drag(card, 0, 50, 2)).toBe(false)
+    list.scrollTop = 400
+    expect(drag(card, 0, -50)).toBe(true)
+    expect(drag(card, 0, 50)).toBe(false)
+
+    await openButton('设置')
+    const settings = container.querySelector('.settings-page')!
+    expect(drag(settings, 0, 50)).toBe(false)
+    outer.scrollTop = 400
+    expect(drag(settings, 0, -50)).toBe(true)
+  })
 
   it('keeps all five actions on the dashboard when the visual viewport shrinks', async () => {
     await resizeViewport(window.innerHeight - 1)

@@ -23,7 +23,9 @@ export function useKeyboardViewportFrame() {
   const { viewportHeight, keyboardHeight } = useDynamicViewport()
   const inputFocused = useSyncExternalStore(subscribeToFocus, hasInputFocus)
   const isKeyboardOpen = inputFocused && keyboardHeight >= MIN_KEYBOARD_HEIGHT
-  const [offsetTop, setOffsetTop] = useState(0)
+  const [viewportTop, setViewportTop] = useState(0)
+  // Ignore elastic scrolling. Only keyboard panning should move the fixed frame.
+  const offsetTop = isKeyboardOpen ? Math.min(keyboardHeight, Math.max(0, viewportTop)) : 0
 
   useEffect(() => {
     const viewport = window.visualViewport
@@ -34,7 +36,7 @@ export function useKeyboardViewportFrame() {
     function scheduleSync() {
       cancelAnimationFrame(animationFrame)
       animationFrame = requestAnimationFrame(() => {
-        setOffsetTop(viewport?.offsetTop ?? 0)
+        setViewportTop(viewport?.offsetTop ?? 0)
       })
     }
 

@@ -527,7 +527,7 @@ body .mantine-Button-root.add-goal { border-style: dashed; font-size: 14px; }
   min-height: 0;
   flex: 1;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
   padding: 0 19px 16px;

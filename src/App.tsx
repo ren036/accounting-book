@@ -8,6 +8,7 @@ import { PageStateProvider, usePageMemory } from './context/PageStateContext'
 import { useAsyncAction } from './hooks/useAsyncAction'
 import { useKeyboardViewportFrame } from './hooks/useKeyboardViewportFrame'
 import { useLedgerNavigation } from './hooks/useLedgerNavigation'
+import { useScrollBoundary } from './hooks/useScrollBoundary'
 import { currentMonth } from './lib/dates'
 import { DashboardRoute } from './routes/DashboardRoute'
 import { FundsRoute } from './routes/FundsRoute'
@@ -18,6 +19,7 @@ import { TemplateRoute } from './routes/TemplateRoute'
 import { EditTransactionRoute, EntryRoute, TransactionDetailRoute } from './routes/TransactionRoutes'
 
 export function App() {
+  useScrollBoundary()
   const viewport = useKeyboardViewportFrame()
   return <PageStateProvider>
     <AppDataProvider><AppFrame {...viewport} /></AppDataProvider>
