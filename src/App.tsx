@@ -109,5 +109,5 @@ function AppContent({ isKeyboardOpen, viewportHeight }: { isKeyboardOpen: boolea
   </>
 }
 
-function OpeningPage() { return <div className="app-boot" role="status" aria-label="记账本正在启动"><div className="app-boot__mark" aria-hidden="true">账</div><div className="app-boot__title">记账本</div></div> }
+function OpeningPage() { return <div className="app-boot" role="status" aria-label="记账本正在启动"><div className="app-boot__mark" aria-hidden="true" /><div className="app-boot__title">记账本</div></div> }
 function LoadingPage({ label }: { label: string }) { return <Center h="100%"><Box ta="center"><Loader color="ink" size="sm" /><Text mt="sm" c="dimmed">{label}</Text></Box></Center> }

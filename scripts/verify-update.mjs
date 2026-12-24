@@ -15,7 +15,7 @@ let folder = before
 let interrupted = false
 let failures = 0
 let checks = 0
-const types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
+const types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname
   if (process.env.DEBUG_PWA) console.log(path)
