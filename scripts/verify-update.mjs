@@ -5,8 +5,13 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { extname, join } from 'node:path'
 
-const { chromium, devices } = createRequire(import.meta.url)('playwright')
+const { chromium, webkit, devices } = createRequire(import.meta.url)('playwright')
 const [, , before, after = 'dist'] = process.argv
+const checkProgress = process.argv.includes('--progress')
+const useWebKit = process.argv.includes('--webkit')
+const registrationGate = Promise.withResolvers()
+const downloadGate = Promise.withResolvers()
+const downloads = new Set()
 const metadata = folder => JSON.parse(readFileSync(join(folder, 'version.json'), 'utf8'))
 const first = metadata(before)
 const next = metadata(after)
@@ -15,8 +20,10 @@ let folder = before
 let interrupted = false
 let failures = 0
 let checks = 0
+let disconnected = false
 const types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
+  if (disconnected) return res.writeHead(503).end()
   const path = new URL(req.url, 'http://localhost').pathname
   if (process.env.DEBUG_PWA) console.log(path)
   const file = extname(path) ? path : '/index.html'
@@ -25,6 +32,11 @@ const server = createServer((req, res) => {
   if (interrupted && file.startsWith('/assets/index-') && file.endsWith('.js')) {
     failures++
     return res.writeHead(503).end()
+  }
+  if (checkProgress && folder === before && file === '/sw.js') await registrationGate.promise
+  if (checkProgress && folder === after && !interrupted) {
+    downloads.add(file)
+    if (file.startsWith('/assets/index-') && file.endsWith('.js')) await downloadGate.promise
   }
   try {
     if (!type || !/^\/(?:assets\/)?[\w.-]+$/.test(file)) return res.writeHead(404).end()
@@ -38,8 +50,13 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = 'http://127.0.0.1:' + server.address().port
 let browser
 try {
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true })
+  browser = useWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true })
   const context = await browser.newContext(devices['iPhone 13'])
+  async function setOffline(value) {
+    // WebKit can still make service worker requests when the browser context is offline.
+    disconnected = value
+    if (!useWebKit) await context.setOffline(value)
+  }
   const page = await context.newPage()
   page.on('pageerror', error => console.error(error))
   if (process.env.DEBUG_PWA) context.on('console', message => console.log(message.text()))
@@ -55,6 +72,14 @@ try {
   }
   await page.goto(origin)
   await waitBuild(first.build)
+  if (checkProgress) {
+    await button('设置').click()
+    await page.getByText('当前已是最新版本。').waitFor({ timeout: 7000 })
+    assert.equal(await page.evaluate(() => navigator.serviceWorker.controller), null)
+    registrationGate.resolve()
+    await button('首页').click()
+    console.log('注册服务暂缓时，版本查询独立完成。')
+  }
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated').catch(async error => {
     console.log(await page.evaluate(async () => ({ keys: await caches.keys(), active: (await navigator.serviceWorker.getRegistration())?.active?.state, text: document.body.innerText.slice(0, 150) })))
     throw error
@@ -77,7 +102,7 @@ try {
   await page.waitForURL(origin + '/')
   const savedRow = page.locator('.transaction-row').filter({ hasText: '跨版本账单' })
   await savedRow.waitFor()
-  await context.setOffline(true)
+  await setOffline(true)
   await page.reload()
   await waitBuild(first.build)
   await savedRow.waitFor()
@@ -86,11 +111,36 @@ try {
   await other.goto(origin)
   await other.locator('[data-page="entry"]').click()
   await other.locator('textarea').first().fill('另一窗口的草稿')
-  interrupted = false
-  await context.setOffline(false)
   await page.bringToFront()
+  if (checkProgress) await button('设置').click()
+  interrupted = false
+  await setOffline(false)
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  if (checkProgress) {
+    const status = page.getByText(/正在下载 v.*[1-9]\d?%/)
+    await status.waitFor({ timeout: 16000 })
+    console.log(await status.innerText())
+    assert.equal(await button('立即更新').count(), 0)
+    downloadGate.resolve()
+  }
   await button('稍后更新').click()
+  if (checkProgress) {
+    const paths = await page.evaluate(async build => {
+      const cache = await caches.open('accounting-book-shell-' + build)
+      return (await cache.keys()).map(req => new URL(req.url).pathname).filter(path => path !== '/.offline-revisions.json')
+    }, next.build)
+    const reused = paths.filter(path => !downloads.has(path))
+    assert.ok(downloads.has('/index.html'))
+    assert.ok(reused.some(path => path.startsWith('/assets/')))
+    assert.ok(reused.includes('/sunrise-180.png'))
+    let bytes = 0
+    for (const path of reused) {
+      const original = readFileSync(join(before, path))
+      assert.ok(original.equals(readFileSync(join(after, path))), '不能复用有变动的文件 ' + path)
+      bytes += original.length
+    }
+    console.log('准备', paths.length, '个文件，复用', reused.length, '个，未压缩大小', bytes, '字节。')
+  }
   await waitForCheck()
   await page.waitForTimeout(500)
   assert.equal(await button('立即更新').count(), 0)
@@ -115,7 +165,7 @@ try {
   await page.keyboard.press('Escape')
   await button('首页').click()
   await savedRow.waitFor()
-  await context.setOffline(true)
+  await setOffline(true)
   await page.reload()
   await waitBuild(next.build)
   await savedRow.waitFor()
@@ -123,6 +173,8 @@ try {
   assert.equal(await page.evaluate(async () => !!(await caches.match('/version.json'))), false)
   console.log('升级通过', first, next, '稍后更新、手动激活、多窗口草稿、新版离线账单均通过。')
 } finally {
+  registrationGate.resolve()
+  downloadGate.resolve()
   await browser?.close()
   server.close()
 }

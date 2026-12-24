@@ -38,7 +38,7 @@ async function verify(engine) {
       await page.getByRole('button', { name: '记账', exact: true }).waitFor()
       const [paint, loaded] = await page.evaluate(ext => [
         performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
-        performance.getEntriesByType('resource').find(item => item.name.endsWith(ext))?.responseEnd,
+        performance.getEntriesByType('resource').find(item => item.name.includes('/assets/index-') && item.name.endsWith(ext))?.responseEnd,
       ], pattern.includes('.css') ? '.css' : '.js')
       assert.ok(paint > 0 && paint < loaded && loaded >= 2800, JSON.stringify({ paint, loaded }))
       console.log(engine.name(), pattern, '首次内容绘制和资源到达时间（毫秒）', Math.round(paint), Math.round(loaded))

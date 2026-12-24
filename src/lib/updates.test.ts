@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { canReload, createUpdates } from './updates'
 
-let service: EventTarget & { register: ReturnType<typeof vi.fn>; controller?: EventTarget }
+let service: EventTarget & { register: ReturnType<typeof vi.fn>; getRegistration: ReturnType<typeof vi.fn>; controller?: EventTarget }
 let getVersion: ReturnType<typeof vi.fn>
 let stop: (() => void) | undefined
 const next = { version: '1.1.0', build: '20300101000000000', updatedAt: '2030-01-01T00:00:00.000Z' }
@@ -14,7 +14,7 @@ beforeEach(() => {
   localStorage.clear()
   history.replaceState(null, '', '/')
   const registration = Object.assign(new EventTarget(), { active: new EventTarget(), update: vi.fn() })
-  service = Object.assign(new EventTarget(), { register: vi.fn(async () => registration) })
+  service = Object.assign(new EventTarget(), { getRegistration: vi.fn(), register: vi.fn(async () => registration) })
   vi.stubGlobal('navigator', { serviceWorker: service })
   getVersion = vi.fn(async () => response(__APP_INFO__))
   vi.stubGlobal('fetch', getVersion)
@@ -32,6 +32,78 @@ afterEach(() => {
 })
 
 describe('PWA updates', () => {
+  it('uses the installed worker without registering it again on every launch', async () => {
+    const active = { scriptURL: new URL('/sw.js', location.href).href }
+    service.getRegistration.mockResolvedValue(Object.assign(new EventTarget(), { active }))
+    const app = createUpdates()
+    stop = app.start()
+    await flush()
+    expect(app.snapshot().status).toBe('current')
+    expect(service.getRegistration).toHaveBeenCalledWith('/')
+    expect(service.register).not.toHaveBeenCalled()
+  })
+
+  it('answers version queries without waiting for registration or the initial offline install', async () => {
+    service.register.mockReturnValue(new Promise(() => {}))
+    const app = createUpdates()
+    stop = app.start()
+    await flush()
+    expect(app.snapshot().status).toBe('current')
+    await app.check(true)
+    expect(getVersion).toHaveBeenCalledTimes(2)
+    expect(app.snapshot().status).toBe('current')
+    getVersion.mockResolvedValue(response(next))
+    await app.check(true)
+    expect(app.snapshot()).toMatchObject({ status: 'found', available: next, showPrompt: false })
+    expect(service.register).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends the spinner on a slow connection, coalesces checks and retries after a timeout', async () => {
+    getVersion.mockImplementationOnce((_url, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('timeout')))
+    }))
+    const app = createUpdates()
+    stop = app.start()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(app.snapshot().status).toBe('slow')
+    await app.check(true)
+    expect(getVersion).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(5500)
+    expect(app.snapshot().status).toBe('failed')
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(app.snapshot().status).toBe('current')
+  })
+
+  it('accepts progress only for the target build and retries an incomplete install without offering it', async () => {
+    const worker = Object.assign(new EventTarget(), {
+      state: 'installing',
+      postMessage: vi.fn((message, ports) => {
+        if (message.type !== 'WATCH_INSTALL') return
+        for (const data of [
+          { build: next.build, completed: 2, total: 5 },
+          { build: 'other', completed: 3, total: 5 },
+          { build: next.build, completed: 6, total: 5 },
+        ]) ports[0].onmessage({ data })
+      }),
+    })
+    service.register.mockResolvedValue(Object.assign(new EventTarget(), { installing: worker, active: new EventTarget() }))
+    getVersion.mockResolvedValueOnce(response(next))
+    const app = createUpdates()
+    stop = app.start()
+    await flush()
+    expect(app.snapshot()).toMatchObject({
+      status: 'downloading', progress: { completed: 2, total: 5 }, showPrompt: false,
+    })
+    window.dispatchEvent(new Event('focus'))
+    expect(getVersion).toHaveBeenCalledOnce()
+    worker.state = 'redundant'
+    worker.dispatchEvent(new Event('statechange'))
+    await flush()
+    expect(app.snapshot()).toEqual({ status: 'failed', available: next, showPrompt: false })
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(app.snapshot().status).toBe('current')
+  })
+
   it('checks immediately and on resume, focus, online, pageshow and five-minute foreground ticks', async () => {
     const app = createUpdates()
     stop = app.start()

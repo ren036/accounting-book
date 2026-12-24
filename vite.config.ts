@@ -31,7 +31,19 @@ function launchImages() {
 
 export default defineConfig(({ mode }) => ({
   build: {
-    outDir: mode === 'android' ? 'dist-android' : 'dist'
+    outDir: mode === 'android' ? 'dist-android' : 'dist',
+    // Keep large dependencies independent of the build number in the app entry.
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Mantine and Recharts share clsx. Keep it here so charts stay lazy.
+          framework: ['react', 'react-dom/client', 'react-router-dom', 'clsx'],
+          storage: ['dexie'],
+          spreadsheet: ['xlsx'],
+          charts: ['recharts'],
+        },
+      },
+    },
   },
   define: {
     __APP_INFO__: JSON.stringify(buildInfo),

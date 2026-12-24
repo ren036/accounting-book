@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
 type Build = typeof __APP_INFO__
-type Status = 'idle' | 'checking' | 'current' | 'ready' | 'updating' | 'failed' | 'unavailable'
-type Snapshot = { status: Status; ready?: Build; showPrompt: boolean }
+type Status = 'idle' | 'checking' | 'slow' | 'current' | 'found' | 'downloading' | 'ready' | 'updating' | 'failed' | 'unavailable'
+type Progress = { completed: number; total: number }
+type Snapshot = { status: Status; ready?: Build; available?: Build; progress?: Progress; showPrompt: boolean }
 const interval = 5 * 60_000
 const dismissedKey = 'accounting-book-deferred-build'
 
@@ -16,7 +17,7 @@ function withTimeout<T>(work: Promise<T>, ms: number) {
 
 async function latestBuild(): Promise<Build> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 15_000)
+  const timer = window.setTimeout(() => controller.abort(), 8000)
   try {
     const response = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store', signal: controller.signal })
     if (!response.ok) throw new Error('无法读取版本')
@@ -61,6 +62,26 @@ async function waitFor(worker: ServiceWorker, activation: boolean) {
   }
 }
 
+async function followInstall(worker: ServiceWorker, info: Build, report: (progress: Progress) => void) {
+  const channel = new MessageChannel()
+  channel.port1.onmessage = ({ data }) => {
+    if (data?.build !== info.build) return
+    const { completed, total } = data
+    if (Number.isInteger(total) && total > 0 && Number.isInteger(completed) && completed >= 0 && completed <= total) {
+      report({ completed, total })
+    }
+  }
+  try {
+    if (worker.state === 'installing') {
+      worker.postMessage({ type: 'WATCH_INSTALL' }, [channel.port2])
+    }
+    await waitFor(worker, false)
+    if (await workerBuild(worker) !== info.build) throw new Error('构建不同步')
+  } finally {
+    channel.port1.close()
+  }
+}
+
 // Only swap the page from a read-only screen. Re-check after activation in case
 // the user started editing while the worker was taking control.
 export function isUpdatePage(pathname: string) {
@@ -80,70 +101,130 @@ export function createUpdates(reload = () => location.reload()) {
     listeners.forEach(listener => listener())
   }
   let registration: ServiceWorkerRegistration | undefined
+  let registering: Promise<ServiceWorkerRegistration> | undefined
   let candidate: ServiceWorker | undefined
   let running = false
   let checking = false
   let generation = 0
   let requested = false
   let retry: number | undefined
+  let offlineRetry: number | undefined
   let delay = 15_000
   let deferred: string | null = null
   try { deferred = localStorage.getItem(dismissedKey) } catch { /* Private browsing. */ }
 
-  function fail() {
-    publish({ status: 'failed', showPrompt: false })
+  function fail(available?: Build) {
+    publish({ status: 'failed', available, showPrompt: false })
     clearTimeout(retry)
     if (running) retry = window.setTimeout(automatic, delay)
     delay = Math.min(interval, delay * 2)
   }
 
+  function onUpdateFound() {
+    if (registration?.active) automatic()
+  }
+
+  async function findRegistration() {
+    const service = navigator.serviceWorker
+    const existing = await service.getRegistration('/')
+    if (existing?.active && existing.active.scriptURL === new URL('/sw.js', location.href).href) return existing
+    return service.register('/sw.js', { updateViaCache: 'none' })
+  }
+
+  async function register() {
+    if (registration) return registration
+    registering ??= withTimeout(findRegistration(), 20_000)
+      .finally(() => { registering = undefined })
+    const result = await registering
+    if (running) {
+      registration = result
+      registration.addEventListener('updatefound', onUpdateFound)
+    }
+    return result
+  }
+
+  // A first install may still be caching files long after the version check has finished.
+  async function ensureOffline() {
+    try {
+      const reg = await register()
+      if (reg.active || reg.waiting) return
+      if (reg.installing) await waitFor(reg.installing, false)
+      else throw new Error('离线安装尚未完成')
+    } catch {
+      if (!running || registration?.active) return
+      registration?.removeEventListener('updatefound', onUpdateFound)
+      registration = undefined
+      offlineRetry = window.setTimeout(ensureOffline, 30_000)
+    }
+  }
+
+  async function prepare(info: Build, attempt: number) {
+    const valid = () => running && generation === attempt
+    try {
+      const reg = await register()
+      if (!valid()) return
+      let worker = reg.installing
+      if (!worker && reg.waiting && await workerBuild(reg.waiting) === info.build) worker = reg.waiting
+      if (!worker && reg.active && await workerBuild(reg.active) === info.build) worker = reg.active
+      if (!worker) {
+        await withTimeout(reg.update(), 30_000)
+        worker = reg.installing ?? reg.waiting ?? reg.active
+      }
+      if (!worker || !valid()) throw new Error('更新尚未就绪')
+      if (worker.state === 'installing') {
+        publish({ status: 'downloading', available: info, showPrompt: false })
+      }
+      await followInstall(worker, info, progress => {
+        if (valid() && state.status === 'downloading') publish({ ...state, progress })
+      })
+      if (!valid()) return
+      candidate = worker
+      publish({ status: 'ready', ready: info, showPrompt: requested || deferred !== info.build })
+      delay = 15_000
+    } catch {
+      if (valid()) fail(info)
+    } finally {
+      if (valid()) requested = false
+    }
+  }
+
   async function check(manual = false) {
     if (!running || state.status === 'updating') return
+    if (manual && state.ready && candidate && candidate.state !== 'redundant') {
+      publish({ ...state, showPrompt: true })
+      return
+    }
     requested ||= manual
-    if (checking) return
+    if (checking || state.status === 'found' || state.status === 'downloading') return
     checking = true
     const attempt = generation
     clearTimeout(retry)
     if (!state.ready) publish({ status: 'checking', showPrompt: false })
-    try {
-      if (!registration) {
-        registration = await withTimeout(navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }), 20_000)
-        if (!running) return
-        registration.addEventListener('updatefound', automatic)
+    const slow = window.setTimeout(() => {
+      if (running && attempt === generation && state.status === 'checking') {
+        publish({ status: 'slow', showPrompt: false })
       }
+    }, 2500)
+    try {
       const info = await latestBuild()
       if (!running || attempt !== generation) return
       if (info.build === __APP_INFO__.build) {
-        if (!registration.active && registration.installing) await waitFor(registration.installing, false)
-        if (!registration.active && !registration.waiting) throw new Error('离线安装尚未完成')
         publish({ status: 'current', showPrompt: false })
+        delay = 15_000
+      } else if (state.ready?.build === info.build && candidate && candidate.state !== 'redundant') {
+        delay = 15_000
       } else {
-        // A different tab may have already activated this build.
-        const active = registration.active
-        let worker = active && await workerBuild(active) === info.build ? active : undefined
-        if (!worker) {
-          if (!registration.installing && (!registration.waiting || await workerBuild(registration.waiting) !== info.build)) {
-            await withTimeout(registration.update(), 30_000)
-          }
-          worker = registration.installing ?? registration.waiting ?? registration.active ?? undefined
-          if (!worker) throw new Error('更新尚未就绪')
-          await waitFor(worker, false)
-          if (await workerBuild(worker) !== info.build) throw new Error('构建不同步')
-        }
-        if (!running || attempt !== generation) return
-        candidate = worker
-        publish({ status: 'ready', ready: info, showPrompt: requested || deferred !== info.build || (state.showPrompt && state.ready?.build === info.build) })
+        publish({ status: 'found', available: info, showPrompt: false })
+        void prepare(info, attempt)
       }
-      delay = 15_000
     } catch {
-      if (registration && !registration.active) {
-        registration.removeEventListener('updatefound', automatic)
-        registration = undefined
-      }
-      if (running && attempt === generation) fail()
+      if (running && attempt === generation && !state.ready) fail()
     } finally {
-      checking = false
-      requested = false
+      clearTimeout(slow)
+      if (attempt === generation) {
+        checking = false
+        if (!state.available) requested = false
+      }
     }
   }
 
@@ -163,14 +244,20 @@ export function createUpdates(reload = () => location.reload()) {
     navigator.serviceWorker.addEventListener('controllerchange', automatic)
     const timer = window.setInterval(automatic, interval)
     automatic()
+    void ensureOffline()
     return () => {
       running = false
+      generation++
+      checking = requested = false
+      if (!state.ready) state = { status: 'idle', showPrompt: false }
       clearInterval(timer)
       clearTimeout(retry)
+      clearTimeout(offlineRetry)
       for (const event of events) window.removeEventListener(event, automatic)
       document.removeEventListener('visibilitychange', automatic)
       navigator.serviceWorker.removeEventListener('controllerchange', automatic)
-      registration?.removeEventListener('updatefound', automatic)
+      registration?.removeEventListener('updatefound', onUpdateFound)
+      registration = undefined
     }
   }
 
@@ -186,6 +273,7 @@ export function createUpdates(reload = () => location.reload()) {
     const worker = candidate
     const ready = state.ready
     generation++
+    checking = requested = false
     publish({ status: 'updating', ready, showPrompt: true })
     try {
       if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING', build: ready.build })
