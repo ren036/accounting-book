@@ -1,8 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useDynamicViewport } from 'use-dynamic-viewport'
 
+// Small viewport changes from browser chrome or rounding aren't a keyboard.
+const MIN_KEYBOARD_HEIGHT = 120
+
+function subscribeToFocus(onChange: () => void) {
+  document.addEventListener('focusin', onChange)
+  document.addEventListener('focusout', onChange)
+  return () => {
+    document.removeEventListener('focusin', onChange)
+    document.removeEventListener('focusout', onChange)
+  }
+}
+
+function hasInputFocus() {
+  return document.activeElement?.matches(
+    'input:not([type="radio"], [type="checkbox"], [readonly]), textarea:not([readonly]), [contenteditable="true"]',
+  ) ?? false
+}
+
 export function useKeyboardViewportFrame() {
-  const viewportState = useDynamicViewport()
+  const { viewportHeight, keyboardHeight } = useDynamicViewport()
+  const inputFocused = useSyncExternalStore(subscribeToFocus, hasInputFocus)
+  const isKeyboardOpen = inputFocused && keyboardHeight >= MIN_KEYBOARD_HEIGHT
   const [offsetTop, setOffsetTop] = useState(0)
 
   useEffect(() => {
@@ -29,5 +49,5 @@ export function useKeyboardViewportFrame() {
     }
   }, [])
 
-  return { ...viewportState, offsetTop }
+  return { viewportHeight, isKeyboardOpen, offsetTop }
 }
