@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { getBackupStatus } from '../lib/db'
 import { usePageState } from '../context/PageStateContext'
 import { useAppData } from '../context/AppDataContext'
@@ -7,7 +8,7 @@ import { dueReminderDate } from '../domain/templates'
 import { monthSearchFilters } from '../domain/transactionSearch'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { useToday } from '../hooks/useToday'
-import { currentMonth } from '../lib/dates'
+import { getMonthEndDate, isSupportedOccurredAt } from '../lib/dates'
 import { DashboardPage } from '../pages/DashboardPage'
 import { budgetPath, monthPath, transactionPath } from './ledgerPaths'
 
@@ -15,6 +16,18 @@ export function DashboardRoute() {
   const { open } = useLedgerNavigation()
   const data = useAppData()
   const today = useToday()
+  const [params, setParams] = useSearchParams()
+  const currentMonth = today.slice(0, 7)
+  const selectedMonth = params.get('month')
+  const month = selectedMonth && selectedMonth < currentMonth && isSupportedOccurredAt(`${selectedMonth}-01`) ? selectedMonth : currentMonth
+
+  function changeMonth(value: string) {
+    const next = new URLSearchParams(params)
+    if (value === currentMonth) next.delete('month')
+    else next.set('month', value)
+    setParams(next, { replace: true })
+  }
+
   const [backupDue, setBackupDue] = useState(false)
   const [dismissed, setDismissed] = usePageState('backup-dismissed', '')
   const hasData = Boolean(data.transactions.length || data.budgets.length || data.categoryBudgets.length ||
@@ -31,9 +44,11 @@ export function DashboardRoute() {
     return () => { active = false }
   }, [hasData, today, dismissed, data.transactions])
 
-  const month = currentMonth()
   const disposableBalance = summarizeDisposable(data.transactions, data.savingsMovements, data.openingDisposableBalance).balance
   return <DashboardPage
+    month={month}
+    currentMonth={currentMonth}
+    onChangeMonth={changeMonth}
     transactions={data.transactions}
     budgets={data.budgets}
     categoryBudgetCount={data.categoryBudgets.filter((budget) => budget.month === month).length}
@@ -46,7 +61,7 @@ export function DashboardRoute() {
     onDismissBackup={() => setDismissed(today)}
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
     onOpen={(id) => open(transactionPath(id), { fromDashboardList: true })}
-    onCreate={() => open('/entry')}
+    onCreate={() => open(month === currentMonth ? '/entry' : `/entry?date=${getMonthEndDate(month)}`)}
     onOpenBudget={() => open(budgetPath(month))}
     onOpenSavings={() => open('/funds?tab=savings')}
     onOpenMonth={(selectedMonth, type, scope) => open(monthPath(selectedMonth, { type, scope }))}
