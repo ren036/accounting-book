@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { Button, Group, Modal, Paper, Progress, Stack, Text, Title } from '@mantine/core'
 import { Info, RefreshCw } from 'lucide-react'
 import { updates, useUpdates } from '../../lib/updates'
+import { buildInfo, changelog } from '../../lib/releaseInfo'
 
 const updatedAt = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short', hour12: false,
-}).format(new Date(__APP_INFO__.updatedAt))
+}).format(new Date(buildInfo.updatedAt))
 
 const messages = {
   idle: '',
@@ -23,16 +24,18 @@ export function AboutApp() {
   const { status, available, progress } = useUpdates()
   const preparing = status === 'found' || status === 'downloading'
   const percent = progress && Math.floor(progress.completed * 100 / progress.total)
+  const detail = progress ? ` · ${percent}%（${progress.completed}/${progress.total} 个文件已就绪）` : '…'
   const message = status === 'found' ? `发现新版本 v${available?.version}，正在准备下载…`
-    : status === 'downloading' ? `正在下载 v${available?.version}${progress ? ` · ${percent}%（${progress.completed}/${progress.total} 个文件已就绪）` : '…'}`
-    : status === 'failed' && available ? `v${available.version} 下载未完成，将在后台重试。当前版本仍可使用。`
+    : status === 'downloading' && progress?.retrying ? `正在重试剩余文件${detail}`
+    : status === 'downloading' ? `正在下载 v${available?.version}${detail}`
+    : status === 'failed' && available ? `v${available.version} 下载中断${progress ? detail : ''}，将在后台重试。`
     : messages[status]
   return <Paper component="section" aria-labelledby="about-heading" p="md">
     <Group justify="space-between" mb="sm">
       <Title id="about-heading" order={3} size="h5"><Info aria-hidden />关于应用</Title>
-      <Text fw={650} size="sm">v{__APP_INFO__.version}</Text>
+      <Text fw={650} size="sm">v{buildInfo.version}</Text>
     </Group>
-    <Text size="sm" c="dimmed">构建编号　{__APP_INFO__.build}</Text>
+    <Text size="sm" c="dimmed">构建编号　{buildInfo.build}</Text>
     <Text size="sm" c="dimmed">更新时间　{updatedAt}</Text>
     <Group grow mt="md" gap="xs">
       <Button variant="light" onClick={() => setOpened(true)}>更新日志</Button>
@@ -45,11 +48,11 @@ export function AboutApp() {
     {percent !== undefined && <Progress mt="xs" size="sm" value={percent} aria-label="更新文件准备进度" />}
     <Modal opened={opened} onClose={() => setOpened(false)} title="更新日志" centered>
       <Stack gap="xs">
-        {__CHANGELOG__.split(/\r?\n/).filter(line => line && !line.startsWith('# ')).map((line, index) =>
+        {changelog.split(/\r?\n/).filter(line => line && !line.startsWith('# ')).map((line, index) =>
           <Text key={index} size={line.startsWith('## ') ? 'md' : 'sm'} fw={line.startsWith('#') ? 650 : 400}>
             {line.replace(/^#+ /, '').replace(/^- /, '• ')}
           </Text>)}
-        {!__CHANGELOG__ && <Text size="sm">暂无正式发布记录。</Text>}
+        {!changelog && <Text size="sm">暂无正式发布记录。</Text>}
       </Stack>
     </Modal>
   </Paper>

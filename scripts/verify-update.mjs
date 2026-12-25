@@ -7,11 +7,18 @@ import { extname, join } from 'node:path'
 
 const { chromium, webkit, devices } = createRequire(import.meta.url)('playwright')
 const [, , before, after = 'dist'] = process.argv
-const checkProgress = process.argv.includes('--progress')
+const checkResume = process.argv.includes('--resume')
+const checkProgress = checkResume || process.argv.includes('--progress')
 const useWebKit = process.argv.includes('--webkit')
 const registrationGate = Promise.withResolvers()
 const downloadGate = Promise.withResolvers()
 const downloads = new Set()
+const completedBeforeInterruption = new Set()
+const mainScript = folder => readFileSync(join(folder, 'index.html'), 'utf8').match(/src="(\/assets\/index-[^"]+\.js)"/)[1]
+// A metadata-only release has no new JS file to interrupt.
+const entryUnchanged = mainScript(before) === mainScript(after)
+const blocked = entryUnchanged ? '/index.html' : mainScript(after)
+const supportsRetry = readFileSync(join(after, 'sw.js'), 'utf8').includes('/.install-pending')
 const metadata = folder => JSON.parse(readFileSync(join(folder, 'version.json'), 'utf8'))
 const first = metadata(before)
 const next = metadata(after)
@@ -29,14 +36,15 @@ const server = createServer(async (req, res) => {
   const file = extname(path) ? path : '/index.html'
   const type = types[extname(file)]
   if (path === '/version.json') checks++
-  if (interrupted && file.startsWith('/assets/index-') && file.endsWith('.js')) {
+  if (interrupted && file === blocked) {
     failures++
     return res.writeHead(503).end()
   }
   if (checkProgress && folder === before && file === '/sw.js') await registrationGate.promise
-  if (checkProgress && folder === after && !interrupted) {
+  if (folder === after) {
     downloads.add(file)
-    if (file.startsWith('/assets/index-') && file.endsWith('.js')) await downloadGate.promise
+    if (interrupted && file.startsWith('/assets/')) completedBeforeInterruption.add(file)
+    if (checkProgress && !interrupted && file === blocked) await downloadGate.promise
   }
   try {
     if (!type || !/^\/(?:assets\/)?[\w.-]+$/.test(file)) return res.writeHead(404).end()
@@ -65,6 +73,8 @@ try {
   const button = name => page.getByRole('button', { name, exact: true })
   const waitBuild = async build => page.waitForSelector('meta[name="app-build"][content="' + build + '"]', { state: 'attached' })
   const waitForCheck = async () => {
+    // This is a distinct foreground visit, outside the focus/pageshow coalescing window.
+    await page.waitForTimeout(1600)
     const count = checks
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     for (let i = 0; i < 100 && count === checks; i++) await page.waitForTimeout(50)
@@ -90,12 +100,26 @@ try {
   folder = after
   interrupted = true
   await waitForCheck()
-  for (let i = 0; i < 100 && !failures; i++) await page.waitForTimeout(100)
+  // Registration state may briefly have no installing worker before updatefound is delivered.
+  const expectedFailures = supportsRetry ? 3 : 1
+  for (let i = 0; i < 150 && failures < expectedFailures; i++) await page.waitForTimeout(100)
   assert.ok(failures, 'The simulated asset failure must occur')
   await page.waitForFunction(async () => {
     const reg = await navigator.serviceWorker.getRegistration()
     return !reg.installing && !reg.waiting && reg.active.state === 'activated'
   })
+  if (checkResume) {
+    assert.equal(failures, 3, '失败文件应单独重试两次')
+    const partial = await page.evaluate(async build => {
+      const cache = await caches.open('accounting-book-shell-' + build)
+      return (await cache.keys()).map(req => new URL(req.url).pathname)
+    }, next.build)
+    assert.ok(partial.includes('/.install-pending'), JSON.stringify(partial))
+    assert.ok(!partial.includes(blocked))
+    assert.ok(partial.includes('/sunrise-180.png'))
+    assert.ok(entryUnchanged || completedBeforeInterruption.size > 0)
+    for (const path of completedBeforeInterruption) assert.ok(partial.includes(path))
+  }
   assert.equal(await button('立即更新').count(), 0)
   assert.equal(await page.locator('textarea').first().inputValue(), '跨版本账单')
   await button('保存').click()
@@ -113,6 +137,8 @@ try {
   await other.locator('textarea').first().fill('另一窗口的草稿')
   await page.bringToFront()
   if (checkProgress) await button('设置').click()
+  const firstPass = new Set(downloads)
+  downloads.clear()
   interrupted = false
   await setOffline(false)
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -121,6 +147,14 @@ try {
     await status.waitFor({ timeout: 16000 })
     console.log(await status.innerText())
     assert.equal(await button('立即更新').count(), 0)
+    if (process.argv.includes('--evict')) {
+      // Simulate loss of a previously copied resource in the new build's isolated cache.
+      const removed = await page.evaluate(async build => {
+        const cache = await caches.open('accounting-book-shell-' + build)
+        return cache.delete('/sunrise-180.png')
+      }, next.build)
+      assert.ok(removed)
+    }
     downloadGate.resolve()
   }
   await button('稍后更新').click()
@@ -129,9 +163,11 @@ try {
       const cache = await caches.open('accounting-book-shell-' + build)
       return (await cache.keys()).map(req => new URL(req.url).pathname).filter(path => path !== '/.offline-revisions.json')
     }, next.build)
-    const reused = paths.filter(path => !downloads.has(path))
-    assert.ok(downloads.has('/index.html'))
-    assert.ok(reused.some(path => path.startsWith('/assets/')))
+    assert.ok(!paths.includes('/.install-pending'))
+    assert.ok(paths.includes('/index.html') && paths.includes('/sunrise-180.png'))
+    const reused = paths.filter(path => !downloads.has(path) && !firstPass.has(path))
+    assert.ok(downloads.has('/index.html') || firstPass.has('/index.html'))
+    assert.ok(reused.some(path => path.startsWith('/assets/')), '没有复用脚本或样式')
     assert.ok(reused.includes('/sunrise-180.png'))
     let bytes = 0
     for (const path of reused) {
@@ -140,6 +176,12 @@ try {
       bytes += original.length
     }
     console.log('准备', paths.length, '个文件，复用', reused.length, '个，未压缩大小', bytes, '字节。')
+    if (checkResume) {
+      const fetched = paths.filter(path => downloads.has(path))
+      assert.deepEqual(fetched.sort(), [...new Set(['/index.html', blocked])].sort())
+      if (process.argv.includes('--metadata-only')) assert.equal(reused.length, paths.length - 1)
+      console.log('中断后仅请求', fetched, '，完整保留了上次已下载的', completedBeforeInterruption.size, '个脚本和样式。')
+    }
   }
   await waitForCheck()
   await page.waitForTimeout(500)

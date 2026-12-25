@@ -75,12 +75,15 @@ describe('PWA updates', () => {
   })
 
   it('accepts progress only for the target build and retries an incomplete install without offering it', async () => {
+    const open = vi.fn().mockResolvedValue({})
+    vi.stubGlobal('caches', { open })
     const worker = Object.assign(new EventTarget(), {
       state: 'installing',
       postMessage: vi.fn((message, ports) => {
         if (message.type !== 'WATCH_INSTALL') return
         for (const data of [
           { build: next.build, completed: 2, total: 5 },
+          { build: next.build, completed: 2, total: 5, retrying: 1 },
           { build: 'other', completed: 3, total: 5 },
           { build: next.build, completed: 6, total: 5 },
         ]) ports[0].onmessage({ data })
@@ -92,14 +95,16 @@ describe('PWA updates', () => {
     stop = app.start()
     await flush()
     expect(app.snapshot()).toMatchObject({
-      status: 'downloading', progress: { completed: 2, total: 5 }, showPrompt: false,
+      status: 'downloading', progress: { completed: 2, total: 5, retrying: 1 }, showPrompt: false,
     })
+    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledWith('accounting-book-shell-' + next.build)
     window.dispatchEvent(new Event('focus'))
     expect(getVersion).toHaveBeenCalledOnce()
     worker.state = 'redundant'
     worker.dispatchEvent(new Event('statechange'))
     await flush()
-    expect(app.snapshot()).toEqual({ status: 'failed', available: next, showPrompt: false })
+    expect(app.snapshot()).toMatchObject({ status: 'failed', available: next, progress: { completed: 2, total: 5 }, showPrompt: false })
     await vi.advanceTimersByTimeAsync(15000)
     expect(app.snapshot().status).toBe('current')
   })
@@ -117,7 +122,13 @@ describe('PWA updates', () => {
     visibility.mockReturnValue('visible')
     document.dispatchEvent(new Event('visibilitychange'))
     await flush()
+    window.dispatchEvent(new Event('focus'))
+    await flush()
+    window.dispatchEvent(new Event('pageshow'))
+    await flush()
+    expect(getVersion).toHaveBeenCalledTimes(2)
     for (const event of ['online', 'focus', 'pageshow']) {
+      await vi.advanceTimersByTimeAsync(2000)
       window.dispatchEvent(new Event(event))
       await flush()
     }

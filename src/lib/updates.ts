@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react'
+import { buildInfo } from './releaseInfo'
 
 type Build = typeof __APP_INFO__
 type Status = 'idle' | 'checking' | 'slow' | 'current' | 'found' | 'downloading' | 'ready' | 'updating' | 'failed' | 'unavailable'
-type Progress = { completed: number; total: number }
+type Progress = { completed: number; total: number; retrying?: number }
 type Snapshot = { status: Status; ready?: Build; available?: Build; progress?: Progress; showPrompt: boolean }
 const interval = 5 * 60_000
 const dismissedKey = 'accounting-book-deferred-build'
@@ -66,9 +67,9 @@ async function followInstall(worker: ServiceWorker, info: Build, report: (progre
   const channel = new MessageChannel()
   channel.port1.onmessage = ({ data }) => {
     if (data?.build !== info.build) return
-    const { completed, total } = data
+    const { completed, total, retrying } = data
     if (Number.isInteger(total) && total > 0 && Number.isInteger(completed) && completed >= 0 && completed <= total) {
-      report({ completed, total })
+      report({ completed, total, retrying: Number.isInteger(retrying) && retrying > 0 ? retrying : undefined })
     }
   }
   try {
@@ -109,12 +110,17 @@ export function createUpdates(reload = () => location.reload()) {
   let requested = false
   let retry: number | undefined
   let offlineRetry: number | undefined
+  // Some WebKit sessions drop a failed worker's in-memory cache when its last handle closes.
+  // Keep the current build's staging cache reachable from the page until success or replacement.
+  let staging: { build: string; cache: Promise<Cache | undefined> } | undefined
+  let lastCheck = -Infinity
   let delay = 15_000
   let deferred: string | null = null
   try { deferred = localStorage.getItem(dismissedKey) } catch { /* Private browsing. */ }
 
   function fail(available?: Build) {
-    publish({ status: 'failed', available, showPrompt: false })
+    const progress = available && state.available?.build === available.build ? state.progress : undefined
+    publish({ status: 'failed', available, progress, showPrompt: false })
     clearTimeout(retry)
     if (running) retry = window.setTimeout(automatic, delay)
     delay = Math.min(interval, delay * 2)
@@ -175,9 +181,17 @@ export function createUpdates(reload = () => location.reload()) {
         publish({ status: 'downloading', available: info, showPrompt: false })
       }
       await followInstall(worker, info, progress => {
-        if (valid() && state.status === 'downloading') publish({ ...state, progress })
+        if (!valid() || state.status !== 'downloading') return
+        if (progress.completed && staging?.build !== info.build && window.caches) {
+          staging = {
+            build: info.build,
+            cache: caches.open('accounting-book-shell-' + info.build).catch(() => undefined),
+          }
+        }
+        publish({ ...state, progress })
       })
       if (!valid()) return
+      staging = undefined
       candidate = worker
       publish({ status: 'ready', ready: info, showPrompt: requested || deferred !== info.build })
       delay = 15_000
@@ -197,6 +211,7 @@ export function createUpdates(reload = () => location.reload()) {
     requested ||= manual
     if (checking || state.status === 'found' || state.status === 'downloading') return
     checking = true
+    lastCheck = Date.now()
     const attempt = generation
     clearTimeout(retry)
     if (!state.ready) publish({ status: 'checking', showPrompt: false })
@@ -208,7 +223,8 @@ export function createUpdates(reload = () => location.reload()) {
     try {
       const info = await latestBuild()
       if (!running || attempt !== generation) return
-      if (info.build === __APP_INFO__.build) {
+      if (info.build === buildInfo.build) {
+        staging = undefined
         publish({ status: 'current', showPrompt: false })
         delay = 15_000
       } else if (state.ready?.build === info.build && candidate && candidate.state !== 'redundant') {
@@ -228,7 +244,10 @@ export function createUpdates(reload = () => location.reload()) {
     }
   }
 
-  function automatic() {
+  function automatic(event?: Event) {
+    // iOS can deliver several foreground events for the same return to the app.
+    const elapsed = Date.now() - lastCheck
+    if (event && event.type !== 'online' && elapsed >= 0 && elapsed < 1500) return
     if (document.visibilityState !== 'hidden') void check()
   }
 
@@ -258,6 +277,7 @@ export function createUpdates(reload = () => location.reload()) {
       navigator.serviceWorker.removeEventListener('controllerchange', automatic)
       registration?.removeEventListener('updatefound', onUpdateFound)
       registration = undefined
+      staging = undefined
     }
   }
 

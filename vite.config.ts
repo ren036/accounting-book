@@ -72,7 +72,14 @@ export default defineConfig(({ mode }) => ({
     },
     {
       name: 'app-version',
-      transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'app-build', content: buildInfo.build } }],
+      // Keep timestamps and release notes out of the shared JS dependency graph.
+      transformIndexHtml: () => [
+        { tag: 'meta', attrs: { name: 'app-build', content: buildInfo.build } },
+        {
+          tag: 'script', attrs: { id: 'release-info', type: 'application/json' }, injectTo: 'body',
+          children: JSON.stringify({ buildInfo, changelog }).replaceAll('<', '\\u003c'),
+        },
+      ],
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(buildInfo) })
       },
