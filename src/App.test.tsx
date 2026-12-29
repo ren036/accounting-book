@@ -11,6 +11,7 @@ import type { Transaction } from './domain/transaction'
 import type { BillTemplate } from './domain/templates'
 import { createGeneralSavingsBucket, type SavingsBucket } from './domain/savings'
 import { serializeBackup } from './lib/backup'
+import { changeTransactions, updateCategory } from './lib/db'
 import { confirmBillReminder, deleteCategoryBudget, getBackupStatus, importBackupData, importNewTransactions, saveBillTemplate, saveCategoryBudget, saveSavingsBucket, saveSavingsMovement, saveTransaction } from './lib/db'
 
 const initialTransactions: Transaction[] = [
@@ -41,6 +42,8 @@ vi.mock('./components/PwaUpdatePrompt', () => ({ PwaUpdatePrompt: () => null }))
 vi.mock('./lib/db', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lib/db')>(),
   saveTransaction: vi.fn().mockResolvedValue(undefined),
+  updateCategory: vi.fn().mockResolvedValue(undefined),
+  changeTransactions: vi.fn().mockResolvedValue(undefined),
   saveBillTemplate: vi.fn(async () => {}),
   saveCategoryBudget: vi.fn(async () => {}),
   deleteCategoryBudget: vi.fn(async () => {}),
@@ -225,6 +228,8 @@ describe('mobile viewport and scroll boundaries', () => {
 describe('journal palettes', () => {
   afterEach(() => {
     delete document.documentElement.dataset.palette
+    delete document.documentElement.dataset.regularPalette
+    localStorage.removeItem('accounting-book-festival')
     localStorage.removeItem('accounting-book-palette')
   })
 
@@ -246,6 +251,21 @@ describe('journal palettes', () => {
     expect(selected()).toBe('mist')
   })
 
+  it('restores the regular palette after switching festivals and pages', async () => {
+    await openButton('设置')
+    await selectOption('雾霾蓝')
+    await selectOption('春节 · 朱砂')
+    expect(document.documentElement.dataset.palette).toBe('spring')
+    await selectOption('中秋 · 桂月')
+    expect(localStorage.getItem('accounting-book-palette')).toBe('mist')
+    expect(localStorage.getItem('accounting-book-festival')).toBe('moon')
+    await openButton('首页')
+    await openButton('设置')
+    await clickAction('恢复常用配色 · 雾霾蓝')
+    expect(document.documentElement.dataset.palette).toBe('mist')
+    expect(localStorage.getItem('accounting-book-festival')).toBeNull()
+  })
+
   it('still switches palettes when browser storage is blocked', async () => {
     await openButton('设置')
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
@@ -257,18 +277,72 @@ describe('journal palettes', () => {
 })
 
 describe('new entries', () => {
-  it('starts with default categories and does not suggest past notes', async () => {
+  it('manages categories from settings and prevents a duplicate rename', async () => {
+    await openButton('设置')
+    await clickAction('分类管理')
+    await clickAction('上移购物')
+    expect(updateCategory).toHaveBeenCalledWith('expense', { action: 'move', name: '购物', direction: -1 })
+    await clickAction('隐藏娱乐')
+    expect(updateCategory).toHaveBeenCalledWith('expense', { action: 'toggle', name: '娱乐' })
+    await clickAction('重命名餐饮')
+    await setInput('.mantine-Modal-content input', ' 购物 ', document)
+    expect(action('保存分类').disabled).toBe(true)
+    await setInput('.mantine-Modal-content input', '三餐', document)
+    await clickAction('保存分类')
+    expect(updateCategory).toHaveBeenCalledWith('expense', { action: 'rename', name: '餐饮', next: '三餐' })
+    await clickAction('新增分类')
+    await setInput('.mantine-Modal-content input', ' 宠物 ', document)
+    await clickAction('保存分类')
+    expect(updateCategory).toHaveBeenCalledWith('expense', { action: 'add', name: '宠物' })
+  })
+
+  it('keeps the default category and offers editable notes for the selected type and category', async () => {
     transactions.unshift(
       { ...initialTransactions[0], id: 'recent-expense', category: '交通' },
       { ...initialTransactions[3], id: 'recent-income', category: '奖金' },
     )
     await openButton('记账')
     expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('餐饮')
-    expect(container.textContent).not.toContain('常用备注')
-    expect(container.textContent).not.toContain('日常午餐')
+    expect(container.querySelector('[aria-label="最近 30 天常用分类"]')?.textContent).toContain('餐饮')
+    expect(container.querySelector('textarea')!.value).toBe('')
+    await clickAction('日常午餐')
+    expect(container.querySelector('textarea')!.value).toBe('日常午餐')
+    expect(container.textContent).not.toContain('本月酒店')
     await selectOption('收入')
     expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('工资')
-    expect(container.textContent).not.toContain('本月薪资')
+    expect(container.querySelector('[aria-label="快捷备注"]')?.textContent).toBe('本月薪资')
+  })
+
+  it('copies a past expense with a reserved ID to today without editing the original or confirming a reminder', async () => {
+    await clickAction('查看上月结余 -300.00')
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    await clickAction('再记一笔')
+    expect(container.querySelector<HTMLInputElement>('input[type=date]')!.value).toBe('2026-11-20')
+    await popAfterClick('取消')
+    expect(saveTransaction).not.toHaveBeenCalled()
+    await clickAction('再记一笔')
+    await clickAction('输入加号')
+    await clickAction('输入 2')
+    await popAfterClick('保存')
+    expect(saveTransaction).toHaveBeenCalledTimes(1)
+    expect(saveTransaction).toHaveBeenCalledWith({
+      id: expect.not.stringMatching(/旧账单/), type: 'expense', amount: 302, category: '旅行', note: '上月酒店',
+      occurredAt: expect.stringMatching(/^2026-11-20 /), includeInBudget: false,
+    })
+    expect(confirmBillReminder).not.toHaveBeenCalled()
+  })
+
+  it('only requests haptics after a successful save and tolerates a blocked vibration API', async () => {
+    const vibrate = vi.fn(() => { throw new Error('blocked') })
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { vibrate }))
+    await openButton('记账')
+    await clickAction('输入 1')
+    vi.mocked(saveTransaction).mockRejectedValueOnce(new Error('write failed'))
+    await clickAction('保存')
+    expect(vibrate).not.toHaveBeenCalled()
+    await popAfterClick('保存')
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(vibrate).toHaveBeenCalledWith(12)
   })
 
   it('still saves a manually entered note', async () => {
@@ -492,6 +566,63 @@ describe('monthly surplus', () => {
   })
 })
 
+describe('spending insights and annual reports', () => {
+  it('uses daily spending for the budget forecast in either scope and opens the same budget', async () => {
+    budgets.push({ month: '2026-11', amount: 40 })
+    await openButton('统计')
+    await selectOption('消费洞察')
+    expect(container.textContent).toContain('预计月底日常消费 37.50')
+    expect(container.textContent).toContain('预计预算剩余 2.50')
+    expect(action('查看最大单笔').textContent).toContain('餐饮')
+    await selectOption('全部支出')
+    expect(action('查看最大单笔').textContent).toContain('旅行')
+    expect(container.textContent).toContain('预计预算剩余 2.50')
+    await clickAction('查看最大单笔')
+    expect(container.textContent).toContain('本月酒店')
+    await popAfterClick('返回')
+    await clickAction('查看本月预算预测')
+    expect(container.textContent).toContain('预计预算剩余 2.50')
+  })
+
+  it('drills down with the comparison period, selected scope, category and weekday filter', async () => {
+    await openButton('统计')
+    await selectOption('消费洞察')
+    await selectOption('全部支出')
+    await clickAction('查看上月同期旅行流水')
+    expect(container.textContent).toContain('2026-10-01 至 2026-10-20 · 支出 · 旅行')
+    expect(container.textContent).toContain('上月酒店')
+    await popAfterClick('返回')
+    await clickAction('查看本期旅行流水')
+    expect(container.textContent).toContain('2026-11-01 至 2026-11-20 · 支出 · 旅行')
+    expect(container.textContent).toContain('本月酒店')
+    await popAfterClick('返回')
+    await selectOption('日常消费')
+    const weekday = container.querySelector<HTMLButtonElement>('[aria-label="日均支出"] button')!
+    await act(async () => weekday.click())
+    expect(container.textContent).toContain('周一至周五 · 支出 · 支出仅含日常消费')
+    expect(container.textContent).toContain('日常午餐')
+    expect(container.textContent).not.toContain('本月酒店')
+    await popAfterClick('返回')
+    await clickAction('2026-11日常消费 25.00')
+    expect(container.textContent).toContain('2026-11-01 至 2026-11-20 · 支出 · 支出仅含日常消费')
+  })
+
+  it('counts all expenses in annual reports and opens the selected historical month in insights', async () => {
+    await openButton('统计')
+    await selectOption('年度报告')
+    expect(action('查看年度收支').textContent).toContain('475.00')
+    expect(action('查看11月消费洞察').textContent).toContain('77.5%')
+    expect(action('查看10月消费洞察').textContent).toContain('—')
+    await clickAction('查看年度旅行支出')
+    expect(container.textContent).toContain('2026-01-01 至 2026-11-20 · 支出 · 旅行')
+    expect(container.textContent).toContain('找到 2 笔')
+    await popAfterClick('返回')
+    await clickAction('查看10月消费洞察')
+    expect(action('查看2026-10全部支出').textContent).toContain('300.00')
+    expect(container.textContent).not.toContain('预计月底')
+  })
+})
+
 describe('monthly overview', () => {
   it('shows the overview first with budget status calculated only from daily expenses', async () => {
     budgets.push({ month: '2026-11', amount: 30 }, { month: '2026-12', amount: 200 })
@@ -596,6 +727,107 @@ describe('category budgets', () => {
 })
 
 describe('dashboard month navigation', () => {
+  it('ignores edge gestures and vertical scrolling, switches months and reveals row actions without opening detail', async () => {
+    async function drag(element: Element, x: number, dx: number, dy = 0) {
+      await act(async () => {
+        for (const [type, progress] of [['pointerdown', 0], ['pointermove', 0.5], ['pointerup', 1]] as const) {
+          const event = new MouseEvent(type, { bubbles: true, clientX: x + dx * progress, clientY: 100 + dy * progress })
+          element.dispatchEvent(Object.assign(event, { isPrimary: true, pointerId: 1 }))
+        }
+      })
+    }
+    const cover = container.querySelector('.ledger-surface')!
+    await drag(cover, 12, 120)
+    await drag(cover, 120, 80, 140)
+    await drag(cover, 140, -100)
+    expect(window.location.search).toBe('')
+    await drag(cover, 120, 90)
+    expect(window.location.search).toBe('?month=2026-10')
+    const row = container.querySelector('.transaction-row')!
+    await drag(row, 200, -110)
+    await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+    expect(window.location.pathname).toBe('/')
+    await clickAction('删除')
+    await clickAction('取消')
+    expect(mutateLedger).not.toHaveBeenCalled()
+    await drag(row, 200, -110)
+    await clickAction('编辑')
+    await popAfterClick('取消')
+    expect(window.location.pathname).toBe('/')
+    expect(window.location.search).toBe('?month=2026-10')
+  })
+
+  it('preserves the selected calendar day when opening a bill or backfilling and disallows future days', async () => {
+    await clickAction('日历')
+    expect(action('2026-11-21 收入 0.00 支出 0.00').disabled).toBe(true)
+    await clickAction('2026-11-11 收入 0.00 支出 200.00')
+    expect(container.querySelectorAll('.transaction-row')).toHaveLength(1)
+    expect(container.textContent).toContain('本月酒店')
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    await popAfterClick('返回')
+    expect(action('2026-11-11 收入 0.00 支出 200.00').getAttribute('aria-pressed')).toBe('true')
+    await clickAction('切换月份，2026年11月')
+    await clickAction('10月')
+    await clickAction('2026-10-15 收入 0.00 支出 0.00')
+    await clickAction('补记')
+    expect(container.querySelector('input[type=date]')).toHaveProperty('value', '2026-10-15')
+    await popAfterClick('取消')
+    expect(action('2026-10-15 收入 0.00 支出 0.00').getAttribute('aria-pressed')).toBe('true')
+    await clickAction('流水')
+    expect(container.textContent).toContain('上月酒店')
+  })
+
+  it('sums every matching row before pagination and selects across pages', async () => {
+    transactions = Array.from({ length: 101 }, (_, index) => ({ ...initialTransactions[0], id: String(index), amount: 0.01 }))
+    await clickAction('搜索')
+    const totals = () => container.querySelector('.day-totals')!.textContent
+    expect(container.querySelectorAll('.transaction-row')).toHaveLength(100)
+    expect(totals()).toContain('支 1.01')
+    await clickAction('多选')
+    await clickAction('全选 101 笔')
+    expect(container.textContent).toContain('已选 101 笔')
+    await clickAction('加载更多（还有 1 笔）')
+    expect(container.querySelectorAll('.transaction-row[aria-pressed=true]')).toHaveLength(101)
+    expect(totals()).toContain('支 1.01')
+    await clickAction('预算归属')
+    await clickAction('确认修改')
+    expect(changeTransactions).toHaveBeenCalledWith(transactions, { action: 'budget', includeInBudget: false })
+  })
+
+  it('limits mixed selections to confirmed deletion and resets selection on search changes', async () => {
+    await clickAction('搜索')
+    await clickAction('多选')
+    await clickAction('全选 3 笔')
+    expect(container.textContent).toContain('收入 1000.00 · 支出 225.00')
+    expect(action('改分类').disabled).toBe(true)
+    expect(action('预算归属').disabled).toBe(true)
+    await clickAction('删除')
+    await clickAction('取消')
+    expect(changeTransactions).not.toHaveBeenCalled()
+    await setInput('input[type=search]', '酒店')
+    expect(container.textContent).not.toContain('已选')
+    await clickAction('多选')
+    await clickAction('全选 1 笔')
+    await clickAction('删除')
+    await clickAction('确认删除')
+    expect(changeTransactions).toHaveBeenCalledWith([initialTransactions[1]], { action: 'delete' })
+  })
+
+  it('resets selection on scope changes in monthly detail and only edits matching expenses', async () => {
+    await clickAction('查看本月总支出 225.00')
+    await clickAction('多选')
+    await clickAction('全选 2 笔')
+    await selectOption('日常消费')
+    expect(container.textContent).not.toContain('已选')
+    await clickAction('多选')
+    await act(async () => container.querySelector<HTMLButtonElement>('.transaction-row')!.click())
+    await clickAction('改分类')
+    const field = document.querySelector<HTMLSelectElement>('[role=dialog] select')!
+    await act(async () => { field.value = '购物'; field.dispatchEvent(new Event('change', { bubbles: true })) })
+    await clickAction('确认修改')
+    expect(changeTransactions).toHaveBeenCalledWith([initialTransactions[0]], { action: 'category', category: '购物' })
+  })
+
   it('keeps both expense metrics and links search, budget and details to the selected month', async () => {
     budgets.push({ month: '2026-10', amount: 500 })
     await clickAction('切换月份，2026年11月')

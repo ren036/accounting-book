@@ -11,6 +11,8 @@ import { confirmAction, showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import type { LedgerMutation } from '../context/AppDataContext'
 import { CategoryBudgetsSection } from './budget/CategoryBudgetsSection'
+import { BudgetForecast } from '../components/BudgetForecast'
+import { useToday } from '../hooks/useToday'
 
 type BudgetPageProps = {
   transactions: Transaction[]
@@ -25,6 +27,7 @@ type BudgetPageProps = {
 
 export function BudgetPage({ transactions, budgets, categoryBudgets, month, onMonthChange, mutateLedger, onOpenMonth, onOpenCategory }: BudgetPageProps) {
   const { busy, run } = useAsyncAction()
+  const today = useToday()
   const activeBudget = budgets.find((budget) => budget.month === month)
   const savedAmount = activeBudget?.amount
   const [amount, setAmount] = useState('')
@@ -104,6 +107,7 @@ export function BudgetPage({ transactions, budgets, categoryBudgets, month, onMo
               </SimpleGrid>
               <Text size="xs" c="dimmed">{pace.period === 'past' ? '该月份已结束' : progress && progress.remaining < 0 ? '预算已超出，每日可用额度为 0' : pace.period === 'future' ? '按整月天数平均分配剩余预算' : '按剩余预算平均分配，剩余天数包含今天'}</Text>
             </>}
+            {today.startsWith(month) && <BudgetForecast transactions={transactions} today={today} budget={savedAmount} />}
             <Text ta="right" size="xs" fw={700} c="var(--book-ink)">查看本月日常支出 →</Text>
           </Stack>
         </Paper>

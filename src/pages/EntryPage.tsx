@@ -2,7 +2,7 @@ import { TransactionEditorPage } from './TransactionEditorPage'
 import type { EditableTransactionFields, TransactionType } from '../domain/transaction'
 import type { TemplateFields } from '../domain/templates'
 import { confirmBillReminder, saveTransaction } from '../lib/db'
-import { showMessage } from '../ui/feedback'
+import { transactionSaved } from '../ui/feedback'
 import { useRef } from 'react'
 import { useAppData } from '../context/AppDataContext'
 
@@ -28,7 +28,7 @@ export function EntryPage({ viewportHeight, initialType, initialDate, initialPre
       : () => saveTransaction(transaction)
     await mutateLedger(write, () => {
       pendingId.current = null
-      showMessage('保存成功')
+      transactionSaved('保存成功', 1500)
     })
     onSaved(!reminder && continueEntry)
   }

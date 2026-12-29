@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type { Transaction } from '../domain/transaction'
+import { changeCategory, collectCategories, validateCategoryConfig, visibleNames, type CategoryChange, type CategoryConfig } from '../domain/categories'
 import { dueReminderDate, type BillTemplate, type BillTemplateDraft } from '../domain/templates'
 import type { CategoryBudget, MonthlyBudget } from '../domain/budget'
 import { calibrateOpeningDisposableBalance, createGeneralSavingsBucket, GENERAL_SAVINGS_BUCKET_ID, normalizeSavingsBucketStatus, type SavingsBucket, type SavingsMovement } from '../domain/savings'
@@ -231,12 +232,100 @@ export async function importNewTransactions(transactions: Transaction[]): Promis
   })
 }
 
-export async function deleteTransaction(id: string): Promise<void> {
-  await mutateData(async () => { await db.transactions.delete(id) })
+export type BatchChange =
+  | { action: 'category'; category: string }
+  | { action: 'budget'; includeInBudget: boolean }
+  | { action: 'delete' }
+
+export async function changeTransactions(selected: Transaction[], change: BatchChange) {
+  if (!selected.length) throw new Error('请选择账单')
+  requireUniqueIds(selected, '账单')
+  const ids = selected.map(row => row.id)
+  await mutateData(async () => {
+    // Recheck the confirmed rows inside the same write transaction, including concurrent edits.
+    const rows = (await db.transactions.bulkGet(ids)).map((row, index) => {
+      const expected = selected[index]
+      if (!row || row.type !== expected.type || row.category !== expected.category || row.amount !== expected.amount ||
+        row.occurredAt !== expected.occurredAt || row.note !== expected.note || row.includeInBudget !== expected.includeInBudget) {
+        throw new Error('所选账单已变更，请刷新后重新选择')
+      }
+      return row
+    })
+    if (change.action === 'delete') {
+      await db.transactions.bulkDelete(ids)
+    } else if (change.action === 'budget') {
+      if (rows.some(row => row.type !== 'expense')) throw new Error('只有支出可以调整预算归属')
+      await db.transactions.bulkPut(rows.map(row => ({ ...row, includeInBudget: change.includeInBudget })))
+    } else {
+      const type = rows[0].type
+      if (rows.some(row => row.type !== type)) throw new Error('请选择同一收支类型的账单')
+      if (!visibleNames((await currentCategories())[type]).includes(change.category)) throw new Error('请选择可见分类')
+      await db.transactions.bulkPut(rows.map(row => ({ ...row, category: change.category })))
+    }
+  })
+}
+
+// Only the callback holds a deleted row. Invalidate it across ledger replacements or renames.
+async function invalidateUndo() {
+  await setPreference('undo-generation', String(Number(await getPreference('undo-generation')) + 1))
+}
+
+export async function deleteTransaction(id: string) {
+  const { row, generation } = await db.transaction('rw', [db.transactions, db.preferences], async () => {
+    const row = await db.transactions.get(id)
+    if (!row) throw new Error('这笔账单已删除')
+    await db.transactions.delete(id)
+    await incrementDataRevision()
+    return { row, generation: await getPreference('undo-generation') }
+  })
+  const expiresAt = Date.now() + 5000
+  return { row, expiresAt, undo: async () => {
+    if (Date.now() >= expiresAt) throw new Error('撤销时间已过')
+    await mutateData(async () => {
+      if (generation !== await getPreference('undo-generation') || await db.transactions.get(id)) {
+        throw new Error('账本已变更，无法撤销')
+      }
+      await db.transactions.add(row)
+    })
+  } }
+}
+
+async function readCategoryConfig() {
+  const raw = await getPreference('category-config')
+  return raw === null ? undefined : validateCategoryConfig(JSON.parse(raw))
+}
+
+async function currentCategories(incoming?: CategoryConfig) {
+  const local = await readCategoryConfig()
+  // On first import, don't let built-in defaults override a saved order or unhide categories.
+  if (incoming && !local) return incoming
+  return collectCategories(local, await listTransactions(), await db.billTemplates.toArray(),
+    await db.categoryBudgets.toArray(), incoming)
+}
+
+export async function updateCategory(type: Transaction['type'], change: CategoryChange) {
+  await mutateData(async () => {
+    const config = changeCategory(await currentCategories(), type, change)
+    if (change.action === 'rename') {
+      const name = change.name
+      const category = change.next.trim()
+      await db.transactions.where('category').equals(name).and(row => row.type === type).modify({ category })
+      await db.billTemplates.filter(row => row.type === type && row.category === name).modify({ category })
+      if (type === 'expense') {
+        const budgets = await db.categoryBudgets.filter(row => row.category === name).toArray()
+        await db.categoryBudgets.bulkDelete(budgets.map(row => [row.month, name]))
+        await db.categoryBudgets.bulkAdd(budgets.map(row => ({ ...row, category })))
+      }
+      await invalidateUndo()
+    }
+    await setPreference('category-config', JSON.stringify(config))
+  })
 }
 
 export async function clearAllData(): Promise<void> {
   await db.transaction('rw', ledgerTables, async () => {
+    await invalidateUndo()
+    await db.preferences.delete('category-config')
     await db.transactions.clear()
     await db.budgets.clear()
     await db.categoryBudgets.clear()
@@ -389,6 +478,7 @@ export async function setPreference(key: string, value: string | null): Promise<
 export type ImportMode = 'merge' | 'restore'
 
 export type LedgerSnapshot = {
+  categoryConfig?: CategoryConfig
   transactions: Transaction[]
   budgets: MonthlyBudget[]
   categoryBudgets: CategoryBudget[]
@@ -407,7 +497,8 @@ export async function loadLedgerSnapshot(): Promise<LedgerSnapshot> {
     ])
     const openingDisposableBalance = Number(opening ?? 0)
     if (!Number.isFinite(openingDisposableBalance)) throw new Error('本机初始余额无效')
-    return { transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, openingDisposableBalance, savingsAmountsHidden: hidden === 'true' }
+    return { transactions, budgets, categoryBudgets, billTemplates, savingsBuckets, savingsMovements, openingDisposableBalance,
+      categoryConfig: await readCategoryConfig(), savingsAmountsHidden: hidden === 'true' }
   })
 }
 
@@ -415,12 +506,19 @@ export async function importBackupData(value: BackupData, mode: ImportMode): Pro
   const data = validateBackupData(value)
   await mutateData(async () => {
     if (mode === 'restore') {
+      await invalidateUndo()
       await db.transactions.clear()
       await db.savingsBuckets.clear()
       await db.savingsMovements.clear()
       await db.preferences.put({ key: 'opening-disposable-balance', value: String(data.openingDisposableBalance) })
     }
     if (isFullBackup(data)) {
+      if (data.categoryConfig) {
+        const config = mode === 'restore' ? data.categoryConfig : await currentCategories(data.categoryConfig)
+        await setPreference('category-config', JSON.stringify(config))
+      } else if (mode === 'restore') {
+        await db.preferences.delete('category-config')
+      }
       if (mode === 'restore') {
         await db.budgets.clear()
         await db.categoryBudgets.clear()
@@ -451,6 +549,7 @@ async function addMissing<T, K>(table: Table<T, K>, records: T[], key: (record: 
 export async function loadBackupSnapshot(): Promise<{ data: FullBackup; revision: number }> {
   return db.transaction('r', ledgerTables, async () => ({
     data: {
+      categoryConfig: await readCategoryConfig(),
       budgets: await listBudgets(), categoryBudgets: await db.categoryBudgets.toArray(), billTemplates: await db.billTemplates.toArray(),
       transactions: await listTransactions(), savingsBuckets: await listSavingsBuckets(), savingsMovements: await listSavingsMovements(),
       openingDisposableBalance: Number(await getPreference('opening-disposable-balance') ?? 0),

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { TransactionGroups } from '../components/TransactionGroups'
+import { BatchTransactionGroups } from '../components/BatchTransactionGroups'
 import { CategoryChart } from '../components/StatisticsCharts'
 import type { MonthlyBudget } from '../domain/budget'
 import { summarizeBudgetSpending } from '../domain/budget'
@@ -116,7 +116,7 @@ export function MonthTransactionsPage({ month, transactions, budget, budgetMonth
         {groups.length === 0 ? (
           <EmptyState>{emptyText}</EmptyState>
         ) : (
-          <TransactionGroups groups={groups} onOpen={onOpen} />
+          <BatchTransactionGroups key={`${month}:${activeType}:${expenseScope}`} groups={groups} onOpen={onOpen} />
         )}
     </PageLayout>
   )

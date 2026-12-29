@@ -37,6 +37,8 @@ export function StatsRoute() {
     year={year}
     availableYears={availableYears}
     onYearChange={setYear}
+    onOpenResults={searchFilters => open('/stats/search', { searchFilters })}
+    onOpenTransaction={id => open(transactionPath(id))}
     onOpenMonth={(month, type) => open(monthPath(month, type ? { type, scope: 'all' } : undefined))}
     onOpenBudget={(month) => open(budgetPath(month))}
     onOpenSearch={(category) => open('/stats/search', {

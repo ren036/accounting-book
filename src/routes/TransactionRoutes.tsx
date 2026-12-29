@@ -5,7 +5,7 @@ import { useAppData } from '../context/AppDataContext'
 import { dueReminderDate } from '../domain/templates'
 import { useLedgerNavigation } from '../hooks/useLedgerNavigation'
 import { isSupportedOccurredAt, todayInputValue } from '../lib/dates'
-import { deleteTransaction } from '../lib/db'
+import { useDeleteTransaction } from '../hooks/useDeleteTransaction'
 import { transactionPath } from './ledgerPaths'
 
 const EditTransactionPage = lazy(async () => ({ default: (await import('../pages/EditTransactionPage')).EditTransactionPage }))
@@ -16,8 +16,11 @@ export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
   const { back, open } = useLedgerNavigation()
   const templates = useOutlet()
   const [params] = useSearchParams()
-  const { billTemplates } = useAppData()
+  const { billTemplates, transactions } = useAppData()
   const templateId = params.get('template')
+  const copyId = templateId ? null : params.get('copy')
+  const copy = copyId ? transactions.find(row => row.id === copyId) : undefined
+  if (copyId && !copy) return <NotFoundPage onBack={() => back('/')} />
   const template = templateId ? billTemplates.find(({ id }) => id === templateId) : undefined
   const due = params.get('due')
   const today = todayInputValue()
@@ -36,11 +39,11 @@ export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
   return <>
     <div hidden={Boolean(templates)} style={{ height: '100%' }}>
       <EntryPage
-        key={templateId ? `${templateId}:${due ?? ''}` : 'regular'}
+        key={copyId ? `copy:${copyId}` : templateId ? `${templateId}:${due ?? ''}` : 'regular'}
         viewportHeight={viewportHeight}
         initialType={type}
-        initialDate={initialDate}
-        initialPreset={template}
+        initialDate={copy ? today : initialDate}
+        initialPreset={copy ?? template}
         reminder={reminder}
         onOpenTemplates={(date) => open(`/entry/templates?${new URLSearchParams({ type, date })}`)}
         onCancel={exit}
@@ -53,6 +56,7 @@ export function EntryRoute({ viewportHeight }: { viewportHeight: number }) {
 
 export function TransactionDetailRoute() {
   const id = useTransactionId()
+  const remove = useDeleteTransaction()
   const data = useAppData()
   const { open, back, state } = useLedgerNavigation()
   const transaction = data.transactions.find((item) => item.id === id)
@@ -60,11 +64,9 @@ export function TransactionDetailRoute() {
   return <TransactionDetailPage
     transaction={transaction}
     onBack={() => back('/')}
-    onDeleted={async (transactionId) => {
-      await data.mutateLedger(() => deleteTransaction(transactionId))
-      back('/')
-    }}
+    onDelete={async () => { if (await remove(id)) back('/') }}
     onEdit={() => open(transactionPath(id, true), { fromDashboardList: state?.fromDashboardList })}
+    onRepeat={() => open(`/entry?${new URLSearchParams({ copy: id })}`)}
   />
 }
 

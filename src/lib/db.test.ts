@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { changeTransactions, deleteTransaction, updateCategory } from './db'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { calibrateDisposableBalance, clearAllData, confirmBillReminder, db, deleteCategoryBudget, ensureGeneralSavingsBucket, getBackupStatus, getPreference, importBackupData, importNewTransactions, inheritPreviousBudget, listTransactions, loadBackupSnapshot, loadLedgerSnapshot, recordBackupExport, saveBillTemplate, saveBudget, saveCategoryBudget, saveSavingsBucket, saveSavingsMovement, deleteSavingsMovement, saveTransaction, setBillReminderPaused, setPreference, skipBillReminder } from './db'
@@ -369,6 +370,120 @@ describe('inheriting monthly budgets', () => {
   it('rejects invalid months and zero amounts after rounding', async () => {
     await expect(saveBudget({ month: '2026-99', amount: 100 })).rejects.toThrow('月份无效')
     await expect(saveBudget({ month: '2026-11', amount: 0.001 })).rejects.toThrow('预算金额')
+  })
+})
+
+describe('category references', () => {
+  it('renames only expenses, including all matching template and budget keys, as one revision', async () => {
+    await saveTransaction(transaction)
+    await saveTransaction({ ...transaction, id: 'other', type: 'income' })
+    await saveBillTemplate({ ...transaction, name: '早餐', reminder: null }, 'create')
+    for (const month of ['2026-10', '2026-11']) await saveCategoryBudget({ month, amount: 99, category: '餐饮' }, 'create')
+    const before = await loadBackupSnapshot()
+    await updateCategory('expense', { action: 'rename', name: '餐饮', next: ' 三餐 ' })
+    const { data, revision } = await loadBackupSnapshot()
+    expect(revision).toBe(before.revision + 1)
+    expect(data.transactions.find(row => row.id === 't')).toEqual({ ...transaction, category: '三餐' })
+    expect(data.transactions.find(row => row.id === 'other')?.category).toBe('餐饮')
+    expect(data.billTemplates[0].category).toBe('三餐')
+    expect(data.categoryBudgets.map(row => row.category)).toEqual(['三餐', '三餐'])
+    expect(data.categoryConfig?.expense[0].name).toBe('三餐')
+    await expect(updateCategory('expense', { action: 'rename', name: '三餐', next: '购物' })).rejects.toThrow('已存在')
+    expect(await loadBackupSnapshot()).toEqual({ data, revision })
+  })
+
+  it('rolls back rewritten references when a budget key write fails', async () => {
+    await saveTransaction(transaction)
+    await saveCategoryBudget({ month: '2026-11', amount: 99, category: '餐饮' }, 'create')
+    const before = await loadBackupSnapshot()
+    vi.spyOn(db.categoryBudgets, 'bulkAdd').mockImplementationOnce(() => { throw new Error('写入失败') })
+    await expect(updateCategory('expense', { action: 'rename', name: '餐饮', next: '三餐' })).rejects.toThrow('写入失败')
+    expect(await loadBackupSnapshot()).toEqual(before)
+  })
+
+  it('restores manual settings and preserves local visibility on merge', async () => {
+    await updateCategory('expense', { action: 'add', name: '宠物' })
+    await updateCategory('income', { action: 'toggle', name: '工资' })
+    const { data } = await loadBackupSnapshot()
+    const file = parseBackup(serializeBackup(data))
+    await clearAllData()
+    expect((await loadLedgerSnapshot()).categoryConfig).toBeUndefined()
+    await importBackupData(file, 'merge')
+    expect((await loadLedgerSnapshot()).categoryConfig).toEqual(data.categoryConfig)
+    await clearAllData()
+    await importBackupData(file, 'restore')
+    expect((await loadLedgerSnapshot()).categoryConfig).toEqual(data.categoryConfig)
+    await updateCategory('income', { action: 'toggle', name: '工资' })
+    await importBackupData(file, 'merge')
+    expect((await loadLedgerSnapshot()).categoryConfig?.income[0]).toEqual({ name: '工资', hidden: false })
+    await importBackupData(backup(), 'restore')
+    expect((await loadLedgerSnapshot()).categoryConfig?.expense.at(-1)?.name).toBe('宠物')
+  })
+})
+
+describe('batch writes', () => {
+  const second = { ...transaction, id: 'two', category: '交通', amount: 0.01 }
+  const salary = { ...transaction, id: 'salary', type: 'income' as const, includeInBudget: false, category: '工资' }
+  beforeEach(async () => { await db.transactions.bulkAdd([transaction, second, salary]) })
+
+  it('moves expenses out of the budget with one revision and preserves the balance and total', async () => {
+    const before = await loadBackupSnapshot()
+    await changeTransactions([transaction, second], { action: 'budget', includeInBudget: false })
+    const { data, revision } = await loadBackupSnapshot()
+    expect(revision).toBe(before.revision + 1)
+    expect(data.transactions.every(row => !row.includeInBudget)).toBe(true)
+    expect(summarizeDisposable(data.transactions, [], 0)).toEqual(summarizeDisposable(before.data.transactions, [], 0))
+    await changeTransactions(data.transactions.filter(row => row.type === 'expense'), { action: 'budget', includeInBudget: true })
+    expect((await loadBackupSnapshot()).data).toEqual(before.data)
+  })
+
+  it('rejects stale, mixed or hidden-category writes and never deletes a partial selection', async () => {
+    await updateCategory('expense', { action: 'toggle', name: '购物' })
+    const before = await loadBackupSnapshot()
+    await expect(changeTransactions([transaction, salary], { action: 'category', category: '交通' })).rejects.toThrow('同一')
+    await expect(changeTransactions([transaction, salary], { action: 'budget', includeInBudget: false })).rejects.toThrow('只有支出')
+    await expect(changeTransactions([transaction], { action: 'category', category: '购物' })).rejects.toThrow('可见')
+    await expect(changeTransactions([transaction, { ...second, amount: 100 }], { action: 'delete' })).rejects.toThrow('变更')
+    await expect(changeTransactions([transaction, { ...salary, id: 'gone' }], { action: 'delete' })).rejects.toThrow('变更')
+    expect(await loadBackupSnapshot()).toEqual(before)
+  })
+
+  it('changes only selected categories and deletes an explicitly confirmed mixed selection', async () => {
+    await changeTransactions([transaction, second], { action: 'category', category: '娱乐' })
+    expect(await db.transactions.get('two')).toEqual({ ...second, category: '娱乐' })
+    expect(await db.transactions.get('salary')).toEqual(salary)
+    await changeTransactions([{ ...transaction, category: '娱乐' }, salary], { action: 'delete' })
+    expect(await listTransactions()).toEqual([{ ...second, category: '娱乐' }])
+  })
+})
+
+describe('single deletion undo', () => {
+  it('uses independent deadlines and restores the exact original row', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+    await saveTransaction(transaction)
+    const other = { ...transaction, id: 'other', includeInBudget: false }
+    await saveTransaction(other)
+    const first = await deleteTransaction('t')
+    now.mockReturnValue(12000)
+    const second = await deleteTransaction('other')
+    expect(await listTransactions()).toEqual([])
+    now.mockReturnValue(15000)
+    await expect(first.undo()).rejects.toThrow('时间已过')
+    await second.undo()
+    expect(await listTransactions()).toEqual([other])
+    await expect(second.undo()).rejects.toThrow('账本已变更')
+  })
+
+  it('never overwrites a new row with the same ID or revives a cleared ledger', async () => {
+    await saveTransaction(transaction)
+    const first = await deleteTransaction('t')
+    await saveTransaction({ ...transaction, amount: 99 })
+    await expect(first.undo()).rejects.toThrow('账本已变更')
+    expect((await listTransactions())[0].amount).toBe(99)
+    const second = await deleteTransaction('t')
+    await clearAllData()
+    await expect(second.undo()).rejects.toThrow('账本已变更')
+    expect(await listTransactions()).toEqual([])
   })
 })
 

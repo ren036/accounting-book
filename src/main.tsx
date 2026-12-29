@@ -36,6 +36,9 @@ async function mount() {
     await Promise.all(styles.map(applyStyles))
   }
   syncThemeColor()
+  new MutationObserver(syncThemeColor).observe(document.documentElement, {
+    attributeFilter: ['data-mantine-color-scheme', 'data-palette'],
+  })
   createRoot(document.getElementById('root')!).render(
     <MantineProvider theme={bookTheme} defaultColorScheme="light" colorSchemeManager={colorSchemeManager}>
       <ModalsProvider>

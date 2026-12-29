@@ -28,6 +28,24 @@ async function renderForm(onSubmit: () => Promise<void>) {
 function submit() { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }
 
 describe('transaction submission', () => {
+  it('calculates in the keypad and rejects incomplete and nonpositive totals', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    await renderForm(onSubmit)
+    async function press(...keys: string[]) {
+      for (const key of keys) await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${key}"]`)!.click())
+    }
+    await press('输入减号')
+    await act(async () => submit())
+    await press('输入 1')
+    await act(async () => submit())
+    await press('输入减号', '输入 2')
+    await act(async () => submit())
+    expect(onSubmit).not.toHaveBeenCalled()
+    await press('输入加号', '输入 3', '输入 .', '输入 2', '输入 5', '输入 9', '计算金额')
+    expect(container.querySelector('output')!.textContent).toBe('1.25')
+    await act(async () => submit())
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ amount: 1.25 }), false)
+  })
   it('blocks consecutive submits while saving and shows loading feedback', async () => {
     let finish!: () => void
     const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))

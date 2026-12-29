@@ -20,6 +20,16 @@ body {
   background: var(--book-bg);
 }
 
+/* Leave the editor and detail header actions accessible after saving. */
+.mantine-Notifications-root[data-position="top-center"] {
+  top: calc(env(safe-area-inset-top) + 8px);
+  width: min(300px, 100% - 144px);
+  pointer-events: none;
+}
+.mantine-Notifications-root[data-position="bottom-center"] {
+  bottom: calc(env(safe-area-inset-bottom) + 88px);
+}
+
 html,
 body,
 #root {

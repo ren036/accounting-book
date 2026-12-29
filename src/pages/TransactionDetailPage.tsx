@@ -5,37 +5,26 @@ import { getTransactionNoteDisplay } from '../domain/transaction'
 import { formatMoney } from '../lib/money'
 import { Trash2 } from 'lucide-react'
 import { PageHeading } from '../ui/layout'
-import { confirmAction } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 
 type TransactionDetailPageProps = {
   transaction: Transaction
   onBack: () => void
-  onDeleted: (id: string) => Promise<void>
+  onDelete: () => Promise<void>
   onEdit: () => void
+  onRepeat: () => void
 }
 
-export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }: TransactionDetailPageProps) {
+export function TransactionDetailPage({ transaction, onBack, onDelete, onEdit, onRepeat }: TransactionDetailPageProps) {
   const { busy, run } = useAsyncAction()
   const isIncome = transaction.type === 'income'
   const note = getTransactionNoteDisplay(transaction.note)
   const amount = `${isIncome ? '+' : '-'}${formatMoney(transaction.amount)}`
 
-  async function handleDelete() {
-    const confirmed = await confirmAction({
-      message: '确定删除这笔账单吗？',
-      confirmLabel: '删除',
-      cancelLabel: '取消',
-      destructive: true,
-    })
-
-    if (confirmed) await onDeleted(transaction.id)
-  }
-
   return (
     <Box component="section" className="journal-page">
       <PageHeading title="账单详情" onBack={onBack}>
-        <ActionIcon disabled={busy} color="red" variant="subtle" size="lg" aria-label="删除账单" onClick={() => void run(handleDelete)}>
+        <ActionIcon disabled={busy} color="red" variant="subtle" size="lg" aria-label="删除账单" onClick={() => void run(onDelete)}>
           <Trash2 size={21} />
         </ActionIcon>
       </PageHeading>
@@ -59,7 +48,10 @@ export function TransactionDetailPage({ transaction, onBack, onDeleted, onEdit }
             {!isIncome && <DetailRow label="日常消费" value={transaction.includeInBudget !== false ? '计入' : '不计入（非日常支出）'} />}
           </Stack>
 
-          <Button type="button" onClick={onEdit}>编辑</Button>
+          <Group grow gap="sm">
+            <Button type="button" disabled={busy} variant="light" onClick={onRepeat}>再记一笔</Button>
+            <Button type="button" disabled={busy} onClick={onEdit}>编辑</Button>
+          </Group>
         </Stack>
       </Paper>
     </Box>

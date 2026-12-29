@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { ActionIcon, Alert, Box, Button, Drawer, Group, NativeSelect, Paper, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
-import { TransactionGroups } from '../components/TransactionGroups'
-import { expenseCategories, incomeCategories } from '../domain/categories'
+import { BatchTransactionGroups } from '../components/BatchTransactionGroups'
+import { useCategories } from '../context/CategoryContext'
 import { groupTransactionsByDay } from '../domain/summary'
 import type { Transaction } from '../domain/transaction'
 import { countSearchFilters, defaultSearchFilters, filterSearchTransactions, summarizeSearchResults, validateSearchFilters, monthSearchFilters, yearSearchFilters, type TransactionSearchFilters } from '../domain/transactionSearch'
@@ -36,11 +36,12 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
     { label: '今年', dates: yearSearchFilters(currentYear()) },
   ]
   const appliedCategory = draft.type === filters.type ? filters.category : ''
+  const { expense: expenseCategories, income: incomeCategories } = useCategories()
   const categories = useMemo(() => {
     const defaults = draft.type === 'income' ? incomeCategories : draft.type === 'expense' ? expenseCategories : [...expenseCategories, ...incomeCategories]
     const recorded = transactions.filter((item) => draft.type === 'all' || item.type === draft.type).map((item) => item.category)
     return [...new Set([...defaults, ...recorded, appliedCategory].filter(Boolean))]
-  }, [transactions, draft.type, appliedCategory])
+  }, [transactions, draft.type, appliedCategory, expenseCategories, incomeCategories])
   const results = useMemo(() => filterSearchTransactions(transactions, query, filters), [transactions, query, filters])
   const groups = useMemo(() => groupTransactionsByDay(results).map((group) => ({
     ...group, label: `${group.date.slice(0, 4)}年${group.label}`,
@@ -53,6 +54,7 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
   const filterCount = countSearchFilters(filters)
   const conditionText = [
     dateLabel,
+    filters.dayType === 'weekday' ? '周一至周五' : filters.dayType === 'weekend' ? '周末' : '',
     transactionTypes.find(({ value }) => value === filters.type)?.label,
     filters.expenseScope === 'daily' ? '支出仅含日常消费' : '', filters.category,
     filters.minAmount || filters.maxAmount ? `金额 ${filters.minAmount || '0'} 至 ${filters.maxAmount || '不限'}` : '',
@@ -61,6 +63,11 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
   function changeType(type: TransactionSearchFilters['type'], current: TransactionSearchFilters): TransactionSearchFilters {
     return { ...current, type, category: '', expenseScope: type === 'income' ? 'all' : current.expenseScope }
   }
+
+  const heading = <>
+    <Text size="sm" fw={700} mr="auto">找到 {results.length} 笔</Text>
+    {filterCount > 0 && <Button variant="subtle" color="gray" size="compact-xs" onClick={() => onFiltersChange({ ...defaultSearchFilters })}>清除筛选</Button>}
+  </>
 
   return (
     <>
@@ -87,11 +94,10 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
           </SimpleGrid>
         </Paper>
       </>}>
-        <Group justify="space-between" align="center">
-          <Text size="sm" fw={700}>找到 {results.length} 笔</Text>
-          {filterCount > 0 && <Button variant="subtle" color="gray" size="compact-xs" onClick={() => onFiltersChange({ ...defaultSearchFilters })}>清除筛选</Button>}
-        </Group>
-        {groups.length === 0 ? <EmptyState>{query.trim() || filterCount ? '没有找到符合条件的账单' : '还没有账单'}</EmptyState> : <TransactionGroups groups={groups} onOpen={onOpen} />}
+        {groups.length === 0 ? <>
+          <Group>{heading}</Group>
+          <EmptyState>{query.trim() || filterCount ? '没有找到符合条件的账单' : '还没有账单'}</EmptyState>
+        </> : <BatchTransactionGroups key={JSON.stringify([query, filters])} groups={groups} heading={heading} onOpen={onOpen} />}
       </PageLayout>
 
       <Drawer opened={filterOpen} onClose={() => setFilterOpen(false)} title="筛选账单">
@@ -118,6 +124,9 @@ export function TransactionSearchPage({ transactions, query, filters, scrollId, 
             <TextInput label="结束日期" type="date" value={draft.endDate} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} />
           </SimpleGrid>
           <Text size="xs" c="dimmed" mt={-8}>可自定义起止日期，包含首尾两天。</Text>
+          <SegmentedControl aria-label="星期范围" fullWidth value={draft.dayType ?? 'all'}
+            data={[{ label: '不限星期', value: 'all' }, { label: '周一至周五', value: 'weekday' }, { label: '周末', value: 'weekend' }]}
+            onChange={value => setDraft({ ...draft, dayType: value === 'weekday' || value === 'weekend' ? value : undefined })} />
           <SimpleGrid cols={2} spacing="xs">
             <TextInput label="最低金额" inputMode="decimal" placeholder="不限" value={draft.minAmount} onChange={(event) => setDraft({ ...draft, minAmount: event.target.value })} />
             <TextInput label="最高金额" inputMode="decimal" placeholder="不限" value={draft.maxAmount} onChange={(event) => setDraft({ ...draft, maxAmount: event.target.value })} />

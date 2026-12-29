@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { expenseCategories, incomeCategories } from '../domain/categories'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { frequentCategories, recentNotes } from '../domain/categories'
+import { useCategories } from '../context/CategoryContext'
 import type { BillTemplate, TemplateFields } from '../domain/templates'
 import type { EditableTransactionFields, Transaction, TransactionType } from '../domain/transaction'
 import { combineDateWithTime, isSupportedOccurredAt, todayInputValue } from '../lib/dates'
@@ -10,8 +11,6 @@ import { Alert, Flex, SegmentedControl, Select, Switch, Textarea } from '@mantin
 import { showMessage } from '../ui/feedback'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import { CalendarDays, NotebookTabs, PenLine } from 'lucide-react'
-
-const defaultCategoryByType = { expense: expenseCategories[0], income: incomeCategories[0] }
 
 type TransactionFormProps = {
   id?: string
@@ -29,6 +28,8 @@ type TransactionFormProps = {
 
 export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, initialTransaction, initialType = 'expense', initialDate, initialPreset, templates = [], onOpenTemplates, reminderLabel, onSubmit, onSubmittingChange }: TransactionFormProps) {
   const initialFields = initialTransaction ?? initialPreset
+  const options = useCategories()
+  const defaultCategoryByType = { expense: options.expense[0], income: options.income[0] }
   const [type, setType] = useState<TransactionType>(initialFields?.type ?? initialType)
   const [amount, setAmount] = useState(initialFields ? String(initialFields.amount) : '')
   const [selectedCategories, setSelectedCategories] = useState(() => initialFields
@@ -45,9 +46,12 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const focusedFieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
 
-  const defaultCategories = type === 'income' ? incomeCategories : expenseCategories
+  const defaultCategories = options[type]
   const categories = defaultCategories.includes(category) ? defaultCategories : [category, ...defaultCategories]
   const today = todayInputValue()
+  const frequent = useMemo(() => frequentCategories(options.transactions, type, defaultCategories, today),
+    [options.transactions, type, defaultCategories, today])
+  const notes = useMemo(() => recentNotes(options.transactions, type, category), [options.transactions, type, category])
   const originalDate = initialTransaction?.occurredAt.slice(0, 10) ?? ''
   const maxDate = originalDate > today ? originalDate : today
 
@@ -152,6 +156,11 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
           onChange={applyTemplate}
         />}
         <AmountInput value={amount} onActivateKeyboard={showKeyboard} />
+        {!initialTransaction && frequent.length > 0 && <div className="entry-shortcuts" role="group" aria-label="最近 30 天常用分类">
+          常用
+          {frequent.map(name => <button type="button" key={name} disabled={busy} aria-pressed={category === name}
+            onClick={() => setSelectedCategories({ ...selectedCategories, [type]: name })}>{name}</button>)}
+        </div>}
 
         <CategoryPicker disabled={busy} categories={categories} value={category} onChange={(value) => setSelectedCategories({ ...selectedCategories, [type]: value })} />
 
@@ -164,6 +173,10 @@ export function TransactionForm({ id = 'transaction-form', viewportHeight = 0, i
             <label htmlFor={`${id}-note`}><PenLine size={17} aria-hidden />备注</label>
             <Textarea id={`${id}-note`} flex={1} miw={0} variant="unstyled" placeholder="添加备注" disabled={busy} value={note} autosize minRows={1} maxRows={3} onFocus={handleNativeFieldFocus} onBlur={handleNativeFieldBlur} onChange={(event) => setNote(event.target.value)} />
           </div>
+          {notes.length > 0 && <div className="entry-shortcuts" role="group" aria-label="快捷备注">
+            {notes.map(text => <button type="button" key={text} title={text} disabled={busy} aria-pressed={note === text}
+              onClick={() => setNote(text)}>{text}</button>)}
+          </div>}
           {type === 'expense' && (
             <Switch
               disabled={busy}

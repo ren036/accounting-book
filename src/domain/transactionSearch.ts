@@ -1,9 +1,10 @@
-import { getMonthEndDate, isSupportedOccurredAt } from '../lib/dates'
+import { dayTypeOf, getMonthEndDate, isSupportedOccurredAt } from '../lib/dates'
 import { fromCents, toCents } from '../lib/money'
 import { sumTransactionAmounts } from './summary'
 import { isDailyExpense, searchTransactions, type Transaction, type TransactionScope, type TransactionType } from './transaction'
 
 export type TransactionSearchFilters = {
+  dayType?: 'weekday' | 'weekend'
   type: 'all' | TransactionType
   expenseScope: TransactionScope
   category: string
@@ -49,6 +50,7 @@ export function filterSearchTransactions(transactions: Transaction[], query: str
       && (!filters.category || transaction.category === filters.category)
       && (!filters.startDate || date >= filters.startDate)
       && (!filters.endDate || date <= filters.endDate)
+      && (!filters.dayType || dayTypeOf(date) === filters.dayType)
       && (min === null || amount >= min) && (max === null || amount <= max)
   })
   return searchTransactions(filtered, query)
@@ -61,6 +63,7 @@ export function summarizeSearchResults(transactions: Transaction[]) {
 
 export function countSearchFilters(filters: TransactionSearchFilters): number {
   return Number(filters.type !== 'all') + Number(filters.expenseScope !== 'all')
+    + Number(Boolean(filters.dayType))
     + Number(Boolean(filters.category)) + Number(Boolean(filters.startDate || filters.endDate))
     + Number(Boolean(filters.minAmount.trim() || filters.maxAmount.trim()))
 }

@@ -1,5 +1,5 @@
 import type { Transaction } from './transaction'
-import { summarizeCategoriesByPrefix, summarizeMonth } from './summary'
+import { summarizeCategoriesByPrefix, summarizeMonth, sumTransactionAmounts } from './summary'
 import { currentMonth, getMonthEndDate } from '../lib/dates'
 import { fromCents, toCents } from '../lib/money'
 
@@ -27,6 +27,21 @@ export function summarizeBudgetSpending(spent: number, budgetAmount: number): Bu
     spent,
     remaining: fromCents(budgetCents - spentCents),
     percentage: budgetCents > 0 ? spentCents / budgetCents * 100 : 0
+  }
+}
+
+export function forecastBudget(transactions: Transaction[], today: string, budgetAmount?: number) {
+  const month = today.slice(0, 7)
+  const elapsed = Number(today.slice(-2))
+  if (elapsed < 7) return null
+  const { dailyExpenseCents } = sumTransactionAmounts(transactions, row =>
+    row.occurredAt.startsWith(month) && row.occurredAt.slice(0, 10) <= today)
+  if (!dailyExpenseCents) return null
+  const days = Number(getMonthEndDate(month).slice(-2))
+  const estimate = Math.round(dailyExpenseCents * days / elapsed)
+  return {
+    elapsed, projected: fromCents(estimate),
+    remaining: budgetAmount === undefined ? null : fromCents(toCents(budgetAmount) - estimate),
   }
 }
 

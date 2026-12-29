@@ -11,9 +11,13 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/sunrise-180.png" />
     <script>
       try {
-        const scheme = localStorage.getItem('accounting-book-color-scheme') === 'dark' ? 'dark' : 'light'
-        document.documentElement.dataset.mantineColorScheme = scheme
-        document.documentElement.dataset.palette = localStorage.getItem('accounting-book-palette') || 'coffee'
+        const scheme = localStorage.getItem('accounting-book-color-scheme')
+        const dark = scheme === 'dark' || (scheme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+        const root = document.documentElement.dataset
+        root.mantineColorScheme = dark ? 'dark' : 'light'
+        root.regularPalette = localStorage.getItem('accounting-book-palette') || 'coffee'
+        const festival = localStorage.getItem('accounting-book-festival')
+        root.palette = festival === 'spring' || festival === 'moon' ? festival : root.regularPalette
       } catch (error) {
         document.documentElement.dataset.mantineColorScheme = 'light'
       }
@@ -89,6 +93,8 @@
       </div>
     </div>
     <script>
+      const canvasColor = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()
+      if (canvasColor) document.querySelector('meta[name="theme-color"]').content = canvasColor
       // Only the initial HTML has this button. React removes it before any input is possible.
       setTimeout(() => {
         const retry = document.querySelector('.app-boot__retry')

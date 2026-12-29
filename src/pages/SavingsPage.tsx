@@ -11,7 +11,7 @@ import type { Transaction } from '../domain/transaction'
 import { useAsyncAction } from '../hooks/useAsyncAction'
 import { deleteSavingsMovement } from '../lib/db'
 import { formatMoney, formatPrivateMoney, fromCents, toCents } from '../lib/money'
-import { EmptyState } from '../ui/display'
+import { EmptyState, RollingAmount } from '../ui/display'
 import { confirmAction, showMessage } from '../ui/feedback'
 import { SavingsBalanceEditor } from './savings/SavingsBalanceEditor'
 import { SavingsGoalEditor } from './savings/SavingsGoalEditor'
@@ -66,12 +66,16 @@ export function SavingsPage({ transactions, buckets, movements, openingDisposabl
       <Paper className="journal-summary savings-summary">
         <button type="button" onClick={() => setEditor({ kind: 'balance' })}>
           <Text size="sm">当前可支配</Text>
-          <Text className="printed-amount" style={{ '--digits': Math.max(8, disposableText.length) }} c={disposable.balance < 0 ? 'red.6' : 'teal.7'}>{disposableText}</Text>
+          <Text className="printed-amount" style={{ '--digits': Math.max(8, disposableText.length) }} c={disposable.balance < 0 ? 'red.6' : 'teal.7'}>
+            <RollingAmount value={disposableText} hidden={amountsHidden} />
+          </Text>
           <Text size="xs" c="dimmed">包含历月结转 · 点击校准金额</Text>
         </button>
         <Box className="savings-total">
           <Text size="sm">储蓄总额</Text>
-          <Text className="printed-amount" style={{ '--digits': Math.max(8, savingsText.length) }}>{savingsText}</Text>
+          <Text className="printed-amount" style={{ '--digits': Math.max(8, savingsText.length) }}>
+            <RollingAmount value={savingsText} hidden={amountsHidden} />
+          </Text>
           <Text size="xs" c="dimmed">通用储蓄与未结束专项</Text>
         </Box>
       </Paper>

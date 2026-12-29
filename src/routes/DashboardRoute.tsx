@@ -47,7 +47,7 @@ export function DashboardRoute() {
   const disposableBalance = summarizeDisposable(data.transactions, data.savingsMovements, data.openingDisposableBalance).balance
   return <DashboardPage
     month={month}
-    currentMonth={currentMonth}
+    today={today}
     onChangeMonth={changeMonth}
     transactions={data.transactions}
     budgets={data.budgets}
@@ -62,6 +62,7 @@ export function DashboardRoute() {
     onToggleAmountsHidden={data.toggleSavingsAmountsHidden}
     onOpen={(id) => open(transactionPath(id), { fromDashboardList: true })}
     onCreate={() => open(month === currentMonth ? '/entry' : `/entry?date=${getMonthEndDate(month)}`)}
+    onCreateAt={date => { if (date <= today) open(`/entry?date=${date}`) }}
     onOpenBudget={() => open(budgetPath(month))}
     onOpenSavings={() => open('/funds?tab=savings')}
     onOpenMonth={(selectedMonth, type, scope) => open(monthPath(selectedMonth, { type, scope }))}

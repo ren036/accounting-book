@@ -4,7 +4,7 @@ import { ArrowRight, ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide
 import { usePageState } from '../../context/PageStateContext'
 import type { LedgerMutation } from '../../context/AppDataContext'
 import { summarizeCategoryBudgets, type CategoryBudget } from '../../domain/budget'
-import { expenseCategories } from '../../domain/categories'
+import { useCategories } from '../../context/CategoryContext'
 import type { Transaction } from '../../domain/transaction'
 import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { deleteCategoryBudget, saveCategoryBudget } from '../../lib/db'
@@ -43,7 +43,9 @@ function CategoryBudgetList({ month, transactions, budgets, mutateLedger, onOpen
   const { busy, run } = useAsyncAction()
   const rows = summarizeCategoryBudgets(transactions, budgets, month)
   const configured = new Set(rows.map(({ budget }) => budget.category))
-  const recordedCategories = transactions.filter(({ type }) => type === 'expense').map(({ category }) => category)
+  const { expense: expenseCategories, config } = useCategories()
+  const hidden = new Set(config.expense.filter(item => item.hidden).map(item => item.name))
+  const recordedCategories = transactions.filter(row => row.type === 'expense' && !hidden.has(row.category)).map(row => row.category)
   const availableCategories = [...new Set([...expenseCategories, ...recordedCategories])].filter((category) => !configured.has(category))
 
   async function removeBudget(budget: CategoryBudget) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Box, Button, SimpleGrid, FileInput, Group, Modal, Paper, SegmentedControl, Stack, Text, Title, useMantineColorScheme } from '@mantine/core'
 import { Archive, Database, FileDown, FileUp, Moon, Palette, Settings, Sun, Trash2 } from 'lucide-react'
 import { PalettePicker } from './settings/PalettePicker'
-import { syncThemeColor } from '../theme'
+import { CategoryManager } from './settings/CategoryManager'
 import { PageHeading } from '../ui/layout'
 import type { Transaction } from '../domain/transaction'
 import { isFullBackup, serializeBackup, type BackupData } from '../lib/backup'
@@ -56,12 +56,6 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
   useEffect(() => {
     void refreshBackupStatus()
   }, [refreshBackupStatus])
-
-  function handleColorSchemeChange(value: string) {
-    const nextColorScheme = value === 'dark' ? 'dark' : 'light'
-    setColorScheme(nextColorScheme)
-    syncThemeColor()
-  }
 
   async function exportBackupFile(blob: Blob, extension: 'json' | 'xlsx', revision: number) {
     const fileType = extension === 'json' ? 'JSON' : 'Excel'
@@ -160,7 +154,7 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
 
   async function handleClearAll() {
     const confirmed = await confirmAction({
-      message: '确定清空全部账单、模板、周期提醒、预算、储蓄和初始余额吗？此操作不可恢复。',
+      message: '确定清空全部账单、分类设置、模板、周期提醒、预算、储蓄和初始余额吗？此操作不可恢复。',
       confirmLabel: '清空',
       cancelLabel: '取消',
       destructive: true,
@@ -180,24 +174,26 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
       <PageHeading title="设置" icon={Settings} />
       <Paper className="appearance-sheet" p="md">
         <Title order={3} size="h5"><Palette size={18} aria-hidden />外观</Title>
-        <Group className="display-mode" gap="xs" justify="space-between" wrap="nowrap">
+        <Group className="display-mode" gap="xs" justify="space-between">
           <Text size="sm">显示模式</Text>
           <SegmentedControl
-            value={colorScheme === 'dark' ? 'dark' : 'light'}
-            onChange={handleColorSchemeChange}
+            value={colorScheme}
+            onChange={value => setColorScheme(value === 'auto' || value === 'dark' ? value : 'light')}
             aria-label="显示主题"
             data={[
               { value: 'light', label: <Group gap={5} justify="center" wrap="nowrap"><Sun size={16} aria-hidden />明亮</Group> },
               { value: 'dark', label: <Group gap={5} justify="center" wrap="nowrap"><Moon size={16} aria-hidden />暗色</Group> },
+              { value: 'auto', label: '跟随系统' },
             ]}
           />
         </Group>
         <PalettePicker />
       </Paper>
 
+      <CategoryManager mutateLedger={mutateLedger} onChange={refreshBackupStatus} />
       <Paper className="storage-sheet" p="md">
         <Title order={3} size="h5"><Database size={18} aria-hidden />数据与存储</Title>
-        <Text mt={4} size="sm" c="dimmed">账本仅保存在本机。换机请导出 JSON，包含预算、模板和周期提醒。Excel 仅包含账单、储蓄和初始余额。</Text>
+        <Text mt={4} size="sm" c="dimmed">账本仅保存在本机。换机请导出 JSON，包含分类设置、预算、模板和周期提醒。Excel 仅包含账单、储蓄和初始余额。</Text>
         {backupStatusUnavailable && <Text mt="sm" size="xs" c="dimmed">暂时无法读取备份状态</Text>}
         {backupStatus && <Box mt="sm">
           <Text size="sm">{backupStatus.lastJsonAt
@@ -268,10 +264,12 @@ export function SettingsPage({ transactions, mutateLedger, onOpenTransactions, o
                 {fullBackup
                   ? '将替换本机全部账单、储蓄、初始余额、预算、模板和周期提醒，文件中记录为零的项目也会被清空。'
                   : '将替换本机全部账单、储蓄和初始余额。保留现有预算、模板和周期提醒。'}
+                {fullBackup && (fullBackup.categoryConfig ? '将使用文件中的分类设置。' : '将按默认分类和账本记录重建分类设置。')}
                 外观设置保留。请先导出当前账本。
               </>
               : <>
                 同 ID 的账单和储蓄记录会被文件内容覆盖。本机初始余额保持不变。
+                {fullBackup?.categoryConfig && '本机未调整过分类时沿用文件设置，否则同名分类保留本机设置。'}
                 {fullBackup ? '只补入缺少的预算和模板，冲突时保留本机预算、模板和提醒进度。' : '本机预算、模板和周期提醒保持不变。'}
               </>}
           </Alert>

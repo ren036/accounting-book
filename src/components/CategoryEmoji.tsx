@@ -32,7 +32,7 @@ const visuals: Record<string, CategoryVisual> = {
 }
 
 export function getCategoryVisual(category: string): CategoryVisual {
-  return visuals[category] ?? fallback
+  return Object.hasOwn(visuals, category) ? visuals[category] : fallback
 }
 
 /**

@@ -1,3 +1,8 @@
+export function dayTypeOf(date: string) {
+  const weekday = new Date(date.slice(0, 10)).getUTCDay()
+  return weekday === 0 || weekday === 6 ? 'weekend' : 'weekday'
+}
+
 export function todayInputValue(date = new Date()): string {
   return formatLocalDate(date)
 }

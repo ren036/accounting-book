@@ -4,6 +4,7 @@ import { Alert, Box, Button, Center, Flex, Group, Loader, Text } from '@mantine/
 import { BottomNav, type PageKey } from './components/BottomNav'
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt'
 import { AppDataProvider, useAppData } from './context/AppDataContext'
+import { CategoryProvider } from './context/CategoryContext'
 import { PageStateProvider, usePageMemory } from './context/PageStateContext'
 import { useAsyncAction } from './hooks/useAsyncAction'
 import { useKeyboardViewportFrame } from './hooks/useKeyboardViewportFrame'
@@ -41,7 +42,7 @@ function AppFrame({ isKeyboardOpen, viewportHeight, offsetTop }: { isKeyboardOpe
         </Center>
       ) : <>
         <LedgerRefreshNotice />
-        <AppContent isKeyboardOpen={isKeyboardOpen} viewportHeight={viewportHeight} />
+        <CategoryProvider><AppContent isKeyboardOpen={isKeyboardOpen} viewportHeight={viewportHeight} /></CategoryProvider>
       </>}
     </Flex>
   </BrowserRouter>

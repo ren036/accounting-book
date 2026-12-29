@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Drawer, NativeSelect, SegmentedControl, Stack, Switch, TextInput } from '@mantine/core'
 import type { LedgerMutation } from '../context/AppDataContext'
-import { expenseCategories, incomeCategories } from '../domain/categories'
+import { useCategories } from '../context/CategoryContext'
 import { reminderFrequencyLabels, type BillTemplate, type ReminderFrequency } from '../domain/templates'
 import type { TransactionType } from '../domain/transaction'
 import { useAsyncAction } from '../hooks/useAsyncAction'
@@ -21,6 +21,7 @@ const frequencies = [
 ]
 
 export function BillTemplateEditor({ template, mutateLedger, onClose }: BillTemplateEditorProps) {
+  const { expense: expenseCategories, income: incomeCategories } = useCategories()
   const [id] = useState(() => template?.id ?? crypto.randomUUID())
   const [name, setName] = useState(template?.name ?? '')
   const [type, setType] = useState<TransactionType>(template?.type ?? 'expense')

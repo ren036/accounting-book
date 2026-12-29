@@ -24,6 +24,8 @@ export type MonthDetailSummary = SpendingSummary & {
 export type DailyTransactionGroup = {
   date: string
   label: string
+  incomeCents: number
+  expenseCents: number
   transactions: Transaction[]
 }
 
@@ -109,8 +111,9 @@ export function groupTransactionsByDay(transactions: Transaction[]): DailyTransa
     .map(([date, dayTransactions]) => {
       const monthNumber = Number(date.slice(5, 7))
       const dayNumber = Number(date.slice(8, 10))
+      const { incomeCents, expenseCents } = sumTransactionAmounts(dayTransactions)
       return {
-        date,
+        date, incomeCents, expenseCents,
         label: `${monthNumber}月${dayNumber}日`,
         transactions: [...dayTransactions].sort((a, b) => getTimePart(b.occurredAt).localeCompare(getTimePart(a.occurredAt)))
       }
